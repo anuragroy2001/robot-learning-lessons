@@ -1,0 +1,156 @@
+{
+  "nn": "07",
+  "tagline": "Reframing robot control as multimodal sequence prediction, this lecture traces the road from attention and transformers through LLMs and VLMs to action-tokenizing VLAs.",
+  "summary": [
+    "Reactive policies that map a single observation to a single action break in the real world for two reasons: a snapshot rarely captures the full state of a partially observable environment (a memory problem), and independent per-step decisions produce jittery, non-smooth motion. The remedy proposed here is to treat robotics as a sequence modeling problem, reasoning over histories of observations and actions rather than isolated frames, and to decompose any joint trajectory distribution autoregressively via the probability chain rule.",
+    "The lecture recaps the architectural lineage that makes this practical. Recurrent networks handle variable-length sequences but suffer from vanishing or exploding gradients, poor parallelization, and a fixed-size hidden-state bottleneck. Transformers replace recurrence with attention, giving O(1) path length between any two positions, full training parallelism, and no information bottleneck. Self-attention is presented as a differentiable soft dictionary lookup over query, key and value vectors, augmented with positional encodings (absolute, relative, or rotary) to recover order, and trained with teacher forcing under a single forward pass. Scaling these models with byte-level BPE tokenization, decoder-only architectures, RoPE and FlashAttention produced LLMs whose emergent abilities (zero-shot generalization, in-context learning) illustrate Sutton's bitter lesson and the Chinchilla compute-optimal scaling laws.",
+    "Extending the same token-everything recipe to perception yields vision tokens (ViT patches) and three multimodal fusion paradigms: CLIP-style contrastive alignment, LLaVA-style early fusion, and Flamingo-style gated cross-attention, plus natively multimodal models trained from scratch. Applying the recipe to control turns robotics into multimodal sequence prediction with action tokens. Naive per-dimension binning (RT-2, OpenVLA) plus action chunking (ACT) addresses smoothness, but breaks at high control frequencies because adjacent tokens become near-identical and the model learns to copy. Compression via the discrete cosine transform followed by BPE (the FAST tokenizer) restores autoregressive performance, enabling generalist, dexterous VLAs that fold laundry at 50 Hz and converge several times faster than flow-matching baselines."
+  ],
+  "learning_objectives": [
+    "Explain why single-observation reactive policies fail under partial observability and why per-step action prediction yields jerky behavior, and how sequence modeling addresses both.",
+    "Derive the autoregressive factorization of a trajectory distribution from the chain rule and contrast how RNNs and transformers model the resulting conditionals.",
+    "Describe the attention mechanism as a differentiable dictionary lookup, the role of positional encodings (absolute, relative, RoPE), causal masking, and teacher-forcing training.",
+    "Summarize how transformers scaled into LLMs (BPE, decoder-only, FlashAttention) and what scaling laws (bitter lesson, Chinchilla) say about compute-optimal model and data sizing.",
+    "Compare the CLIP, LLaVA early-fusion, Flamingo late-fusion, and natively-multimodal strategies for combining vision and language.",
+    "Tokenize continuous robot actions for VLAs, explain why naive binning fails at high frequency, and how action chunking and DCT-plus-BPE compression (FAST) overcome it."
+  ],
+  "key_concepts": [
+    {"term": "Reactive policy", "definition": "A policy that maps a single current observation to a single next action; limited because one frame cannot resolve state under partial observability and independent steps produce non-smooth motion."},
+    {"term": "Autoregressive factorization", "definition": "Using the probability chain rule to decompose any joint sequence distribution into a product of conditionals, predicting each element given all preceding ones."},
+    {"term": "Recurrent neural network (RNN)", "definition": "A model that summarizes history in a recurrently updated hidden state; suffers from vanishing/exploding gradients over long ranges, weak parallelization, and a fixed-size information bottleneck."},
+    {"term": "Self-attention", "definition": "A mechanism computing query-key dot products, softmax-normalizing them, and taking a weighted average of value vectors; a differentiable soft dictionary lookup giving O(1) path length between positions."},
+    {"term": "Positional encoding", "definition": "Order information injected into otherwise permutation-invariant attention; absolute (added vectors), relative (distance-based bias), or rotary (RoPE), with relative/rotary generalizing better to unseen lengths."},
+    {"term": "Causal masking and teacher forcing", "definition": "A triangular mask zeroing future attention so a decoder only sees past tokens, trained by feeding ground-truth prefixes and maximizing next-token likelihood via cross-entropy in one forward pass."},
+    {"term": "Byte-pair encoding (BPE)", "definition": "Subword tokenization that iteratively merges the most frequent adjacent token pairs, balancing vocabulary size and sequence length; byte-level BPE covers any possible input including emojis."},
+    {"term": "Bitter lesson", "definition": "Sutton's observation that general methods leveraging compute and data ultimately outperform hand-engineered domain knowledge; the unifying theme applied to robotics here."},
+    {"term": "Chinchilla scaling laws", "definition": "Compute-optimal training scales model size and data in equal proportion, roughly 20 tokens per parameter; explains why GPT-3 was undertrained and why Llama 3 was deliberately overtrained for cheap inference."},
+    {"term": "Vision Transformer (ViT) tokenization", "definition": "Splitting an image into fixed patches (e.g. 16x16), flattening and linearly projecting each, and adding positional encodings to produce tokens interchangeable with text tokens."},
+    {"term": "Vision-language fusion paradigms", "definition": "CLIP (contrastive shared embedding), LLaVA early fusion (frozen vision encoder plus MLP connector prepended to text), Flamingo late fusion (gated cross-attention per layer), and natively multimodal joint training."},
+    {"term": "Action tokenization and chunking", "definition": "Discretizing continuous actions (quantile normalization to [-1,1] then 256 bins) into LLM vocabulary, and predicting a chunk of K future actions per query for smoother high-frequency control."},
+    {"term": "Temporal ensembling", "definition": "Re-querying the action model every step and blending overlapping chunk predictions with exponentially decaying weights to stay reactive while retaining chunk smoothness."},
+    {"term": "FAST tokenizer (DCT + BPE)", "definition": "Compressing smooth action chunks via discrete cosine transform (energy in low frequencies), quantizing, then BPE-merging the integer coefficients, enabling autoregressive VLAs at high control frequencies."}
+  ],
+  "sections": [
+    {
+      "title": "Why reactive policies fail: memory and smoothness",
+      "t": 0,
+      "points": [
+        "Reactive policies feed one observation O_t through a policy to get one action, which works in theory but breaks in the real world.",
+        "Memory problem: a single snapshot cannot capture full state, e.g. estimating pedestrian velocities or road conditions from one static image is impossible.",
+        "Action smoothness problem: one-step prediction yields jerky, oscillating trajectories because each decision is made independently.",
+        "Robotics is a partially observable MDP, not a clean MDP, so understanding state requires reasoning over the history of observations and actions.",
+        "The proposed fix is to model the whole trajectory directly rather than only the next action."
+      ]
+    },
+    {
+      "title": "Autoregressive modeling, RNNs, and the move to attention",
+      "t": 208,
+      "points": [
+        "The chain rule lets any joint distribution, however high-dimensional, factor into a product of conditionals predicted autoregressively.",
+        "RNNs model these conditionals with a recurrently updated hidden state and handle variable-length inputs.",
+        "Three RNN failure modes: long-range dependencies cause vanishing/exploding gradients, recurrence resists parallelization, and a fixed-size hidden state is an information bottleneck; LSTMs help but do not fully solve them.",
+        "Transformers replace recurrence with attention, giving O(1) hop path length so the last token attends directly to the first.",
+        "Attention simultaneously solves long-range dependencies, parallelization, and the bottleneck because every token directly accesses every other."
+      ]
+    },
+    {
+      "title": "Attention mechanics, positional encodings, and training",
+      "t": 446,
+      "points": [
+        "For each token a new representation is computed; relevance is the dot product of a query with keys, softmax-normalized, then used to weight-average value vectors.",
+        "This is a differentiable soft dictionary lookup that blends all values rather than committing to one entry, so the model learns both representations and an optimal search strategy.",
+        "Attention is permutation-invariant, so positional encodings inject order; otherwise 'robot picked up the spoon' and 'spoon picked up the robot' look identical.",
+        "Absolute encodings (Attention Is All You Need) add fixed vectors but fail on longer-than-trained sequences; relative encodings add a distance-based bias that generalizes to unseen lengths.",
+        "The original encoder-decoder used bidirectional self-attention in the encoder, causal-masked self-attention in the decoder, and cross-attention where decoder queries read encoder keys/values; teacher forcing trains all T losses in one forward pass."
+      ]
+    },
+    {
+      "title": "Tokenization: characters, words, and BPE",
+      "t": 825,
+      "points": [
+        "A token is the discrete unit a transformer operates on; for language, characters give tiny vocabularies but huge sequences, words give short sequences but cannot handle unseen items.",
+        "Subword tokenization sits between the extremes, handling unseen vocabulary gracefully while keeping sequences short, which matters because attention is quadratic.",
+        "Byte-pair encoding starts from all unique characters and iteratively merges the most frequent adjacent pair K times to build the vocabulary.",
+        "Common subwords merge early, shortening sequences; new words decompose into known subword units, giving generalization.",
+        "Compression scales with corpus size; large-vocabulary LLM tokenizers trained on internet-scale data achieve roughly 3-4x compression."
+      ]
+    },
+    {
+      "title": "Scaling transformers into LLMs",
+      "t": 1066,
+      "points": [
+        "Modern LLMs drop the encoder and use decoder-only next-token prediction, which scales more simply and learns context as well as bidirectional encoders.",
+        "Byte-level BPE bases the vocabulary on raw bytes so it covers literally every input, including emojis.",
+        "Rotary positional encodings (RoPE) rotate query and key vectors by position-proportional angles so dot products depend only on relative distance.",
+        "FlashAttention tiles the computation in fast SRAM, avoiding materializing the n-by-n matrix and cutting memory from O(n^2) to O(n) with identical results.",
+        "GPT-1 to GPT-3 progressively unlocked supervised fine-tuning, then zero-shot generalization, then in-context few-shot learning purely through scale."
+      ]
+    },
+    {
+      "title": "Scaling laws: the bitter lesson and Chinchilla",
+      "t": 1315,
+      "points": [
+        "Sutton's bitter lesson: across 70 years of AI, general methods that scale with compute eventually beat hand-engineered domain knowledge.",
+        "The open question for the field is what emerges when robot data is scaled the way language data was.",
+        "Chinchilla showed that for a fixed compute budget, model size and data should grow in equal proportion, roughly 20 tokens per parameter.",
+        "At low compute the optimal choice is a smaller, fully-trained model; GPT-3 was too big for its token count and sat above the optimal frontier.",
+        "Scaling laws let practitioners extrapolate large-model performance from cheap small runs along isoflop curves before committing the full budget.",
+        "Llama 3 was deliberately overtrained beyond compute-optimality to get a smaller model that is cheaper to serve at inference."
+      ]
+    },
+    {
+      "title": "Vision tokens and multimodal fusion",
+      "t": 1678,
+      "points": [
+        "The ViT treats image patches as tokens: split a 224x224 image into 16x16 patches (196 patches), flatten, linearly project, and add positional encodings.",
+        "Patches become interchangeable with text tokens, so text and visual tokens can be mixed in one sequence, but the model needs help aligning the two modalities.",
+        "CLIP trains separate image and text encoders to a shared embedding space via contrastive learning, computing an N-by-N cosine-similarity matrix with a temperature parameter.",
+        "LLaVA early fusion runs a frozen CLIP vision encoder, projects patches through a trainable MLP connector, prepends them to text, and fine-tunes the LLM on visual instructions.",
+        "Flamingo late fusion keeps the LLM frozen, compresses vision with a perceiver resampler, and inserts per-layer gated cross-attention whose tanh gate starts at zero to preserve language ability.",
+        "Natively multimodal models train one transformer on interleaved modalities from scratch, the most flexible and bitter-lesson-aligned but most expensive approach."
+      ]
+    },
+    {
+      "title": "From VLMs to VLAs: tokenizing actions and chunking",
+      "t": 2272,
+      "points": [
+        "Robotics becomes multimodal sequence prediction: language tokens, image tokens, and now action tokens that command motors, using the same next-token architecture and attention to recall relevant history.",
+        "RT-2 and OpenVLA discretize continuous actions per dimension and time step via quantile normalization to [-1,1] then 256 bins; quantiles avoid the outlier waste of min-max normalization.",
+        "Action tokens are injected by overriding the least-frequent vocabulary entries, so training stays standard next-token cross-entropy.",
+        "Action chunking answers the smoothness problem by predicting the next K actions per query, executing a planned chunk for fluid motion before re-querying.",
+        "Long chunks (e.g. 100 steps) leave the robot blind during execution; temporal ensembling re-queries every step and blends overlapping predictions with exponentially decaying weights.",
+        "ACT (Tony Zhao) predicted 100-step chunks of 14-DoF bimanual control at 50 Hz, enabling precise tasks like battery insertion that reactive one-step policies cannot."
+      ]
+    },
+    {
+      "title": "High-frequency failure and FAST compression",
+      "t": 2696,
+      "points": [
+        "Autoregressive token-by-token action prediction breaks at high frequency because adjacent tokens become highly correlated and the marginal information per token approaches zero.",
+        "The model can then minimize loss by copying the previous action token, preventing it from learning the actual dexterous skill; performance degrades above roughly 5-20 Hz with naive binning.",
+        "The fix is compression analogous to subwords for text and patches for images: units larger than one step but smaller than a full trajectory.",
+        "FAST applies the discrete cosine transform (as in JPEG) to each action dimension; smooth trajectories concentrate energy in low frequencies, giving a sparse coefficient matrix.",
+        "Coefficients are scaled, rounded, flattened low-frequency-first, then BPE-merged into compact dense tokens that plug into the existing vocabulary."
+      ]
+    },
+    {
+      "title": "Results and the unifying recipe",
+      "t": 2944,
+      "points": [
+        "With FAST, autoregressive VLA performance no longer collapses past 5 Hz and keeps improving, preserving meaningful structure while discarding redundant high-frequency correlation.",
+        "A Pi-Zero variant adapted to autoregression with FAST on a PolyGemma backbone converged about five times faster than the flow-matching Pi-Zero from physical intelligence.",
+        "A model trained on the DROID dataset did zero-shot language tasks in unseen kitchens at Berkeley, Stanford, and UW, and folded laundry at 50 Hz, advancing both generality and dexterity.",
+        "An off-the-shelf FAST tokenizer is released on Hugging Face for training VLAs.",
+        "The central thread is the bitter lesson applied to robotics: find the right representation, use a general scalable architecture, and let data and compute do the work."
+      ]
+    }
+  ],
+  "takeaways": [
+    "Reactive single-step policies fail on memory (partial observability) and smoothness (jittery independent decisions); reframing control as autoregressive sequence modeling addresses both.",
+    "Transformers beat RNNs by replacing recurrence with attention, gaining O(1) path length, full parallelism, and no fixed bottleneck; attention is a differentiable soft dictionary lookup needing positional encodings for order.",
+    "Scale, not hand-engineering, drove LLM capabilities (the bitter lesson), and Chinchilla shows model size and data should scale together, with inference cost justifying deliberate overtraining.",
+    "The token-everything recipe extends from text to image patches and to action tokens, with vision integrated via CLIP, LLaVA early fusion, Flamingo late fusion, or native multimodal training.",
+    "Naive action binning lets high-frequency VLAs cheat by copying near-identical tokens; action chunking with temporal ensembling and DCT-plus-BPE compression (FAST) restore smooth, fast, dexterous autoregressive control.",
+    "FAST-based VLAs achieve generality and dexterity simultaneously, converging far faster than flow-matching baselines and generalizing zero-shot to unseen real-world kitchens."
+  ]
+}

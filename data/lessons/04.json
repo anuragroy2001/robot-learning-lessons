@@ -1,0 +1,94 @@
+{
+  "nn": "04",
+  "tagline": "Breaking the imitation ceiling: how agents learn optimal control through trial-and-error, from Bellman backups to deep continuous-action RL.",
+  "summary": [
+    "This lecture transitions from imitation learning, where a policy can never surpass the demonstrating expert, to reinforcement learning, where an agent discovers behavior by interacting with its environment and maximizing reward. It revisits the Markov Decision Process formulation and the RL objective (expected discounted return), and resolves an apparent paradox: even when the underlying reward is discontinuous (for example a binary +1/-1 for staying on a road versus falling off a cliff), the expectation of that reward under a stochastic policy is smooth in the policy parameters, so gradient-based optimization remains viable.",
+    "It then builds the value-function toolkit. The Markov property lets an infinite-horizon return collapse into the recursive Bellman equation, enabling bootstrapping rather than full trajectory rollouts. From here the lecture develops the exact dynamic-programming methods: value iteration (repeated Bellman optimality backups, guaranteed to converge as a contraction), policy evaluation, and policy iteration (alternating evaluation and greedy improvement). These methods are elegant but require a known dynamics model and tabular, small, discrete state spaces.",
+    "The remainder scales RL toward robotics. Q-functions absorb the dynamics model so no model is needed at test time; Q-learning removes the model at training time too by replacing the expectation with sampled transitions and a TD target, making it off-policy thanks to the max operator (contrasted with on-policy SARSA on the cliff-walking example). Deep Q-Networks (DQN) replace the table with a CNN and add experience replay and a delayed target network; Double DQN corrects overestimation bias. Finally, continuous action spaces are tackled via discretization, sampling/cross-entropy method (QT-Opt), and learning the argmax with an actor network (DDPG)."
+  ],
+  "learning_objectives": [
+    "Explain why reinforcement learning can exceed expert performance whereas imitation learning is fundamentally bounded by the demonstrator.",
+    "Show how taking the expectation of a discontinuous reward under a stochastic policy yields a smooth, differentiable objective amenable to gradient methods.",
+    "Derive the Bellman equation from the Markov property and use bootstrapping to evaluate and improve policies via value iteration and policy iteration.",
+    "Distinguish value functions, Q-functions, and Q-learning, and articulate which dependency on a dynamics model each one removes at training versus test time.",
+    "Contrast off-policy (Q-learning) and on-policy (SARSA) learning and predict their differing behavior on risk-sensitive tasks such as cliff walking.",
+    "Compare strategies for continuous-action RL (discretization, Monte Carlo sampling, cross-entropy method, and DDPG's learned actor) and their trade-offs for robotics."
+  ],
+  "key_concepts": [
+    {"term": "Markov Decision Process (MDP)", "definition": "The formal model underlying RL, defined by a state space, action space, transition dynamics, and reward function, looping through an agent-environment interaction where the agent observes a state, takes an action, and receives a reward and next state."},
+    {"term": "RL objective J", "definition": "The expected discounted return under the trajectory distribution induced by the policy; a single scalar summarizing average policy quality from the start state, with the optimal policy being its argmax."},
+    {"term": "Smoothing via expectation", "definition": "Even when a reward is a discontinuous step function with zero gradient almost everywhere, marginalizing it over a stochastic policy convolves it with the policy density, producing an objective that is smooth in the policy parameters."},
+    {"term": "Value function V(s)", "definition": "The expected return obtainable from a specific state onward under a given policy; a local version of J conditioned on state rather than averaged over all start states."},
+    {"term": "Bellman equation", "definition": "A recursive identity that splits an infinite-horizon return into the immediate reward plus the discounted value of the next state, turning a long-horizon problem into a one-step lookahead via bootstrapping."},
+    {"term": "Value iteration", "definition": "A dynamic-programming method that initializes values to zero and repeatedly applies the Bellman optimality update until convergence (guaranteed because the operator is a contraction), then extracts a greedy policy."},
+    {"term": "Policy iteration", "definition": "Alternating policy evaluation (measuring how good the current policy is) with greedy policy improvement; converges in finitely many steps since the space of deterministic policies is finite and each step strictly improves."},
+    {"term": "Q-function Q(s,a)", "definition": "An action-value function that bakes the expectation over the dynamics model into the value estimate, so at test time acting optimally is just an argmax over a stored function with no forward simulation required."},
+    {"term": "Q-learning and TD target", "definition": "A model-free, off-policy algorithm that replaces the dynamics expectation with a single sampled transition, nudging Q estimates toward the temporal-difference target r + gamma * max_a' Q(s', a')."},
+    {"term": "Off-policy vs on-policy (SARSA)", "definition": "Q-learning is off-policy because its max operator evaluates the optimal next action regardless of the behavior policy that gathered the data; SARSA instead uses the action actually taken, learning the value of the executed (exploratory) policy."},
+    {"term": "Deep Q-Network (DQN)", "definition": "Replaces the Q-table with a deep CNN over stacked pixel frames, outputting one Q-value per discrete action; first single algorithm to learn 49 Atari games from raw pixels with fixed architecture and hyperparameters."},
+    {"term": "Experience replay and target network", "definition": "Two DQN stabilizers: a replay buffer that breaks temporal correlations to approximate IID samples and reuses transitions, and a frozen delayed target network that decouples the bootstrapped target from the rapidly changing online weights."},
+    {"term": "Overestimation bias and Double DQN", "definition": "The max over noisy Q estimates is systematically too high; Double DQN fixes it by using the online network to select the best action and the target network to evaluate it."},
+    {"term": "DDPG (Deep Deterministic Policy Gradient)", "definition": "An off-policy actor-critic for continuous actions where an actor network learns to directly output the argmax of the critic's Q-function, collapsing the test-time search into one forward pass, with Gaussian noise added for exploration."}
+  ],
+  "sections": [
+    {"title": "From imitation to reinforcement: breaking the expert ceiling", "t": 23, "points": [
+      "Imitation learning learns a policy from expert state-action demonstrations but is fundamentally capped by the expert's quality and has no mechanism to surpass it.",
+      "RL instead has the agent interact with the environment and learn policies by trial and error, aiming to exceed that ceiling.",
+      "The MDP recap defines state space, action space, transition dynamics, and reward, looping observation, action selection, and the resulting transition and reward.",
+      "The RL objective is the expected accumulated (discounted) return under the policy's trajectory distribution, and the optimal policy is its argmax."
+    ]},
+    {"title": "Smoothing discontinuous rewards through expectations", "t": 216, "points": [
+      "A binary reward like +1 for staying on the road and -1 for falling off the cliff is a Heaviside step: non-differentiable with zero gradient almost everywhere.",
+      "RL maximizes the expectation of rewards, not raw rewards, and the expectation can be perfectly smooth in policy parameters even when the reward is discontinuous.",
+      "Modeling the fall as a Bernoulli event, the expected reward with respect to policy parameters becomes a convolution of the reward with the policy's density and stays smooth.",
+      "Key message: marginalizing over a stochastic policy turns a non-smooth reward into a smooth objective that gradient descent can optimize."
+    ]},
+    {"title": "Value functions, the Bellman equation, and bootstrapping", "t": 425, "points": [
+      "Naively computing J requires unrolling whole trajectories before learning whether behavior was good, which is slow and potentially catastrophic (the car must fall first).",
+      "The value function conditions on a state, summarizing how good the policy is from that state onward; the RL objective is V averaged over start states.",
+      "The Markov property lets any infinite reward sum split into the immediate reward plus a discounted value of the next state: the Bellman equation.",
+      "Bootstrapping means using a one-step lookahead plus the current value estimate, avoiding full simulation of the remaining trajectory."
+    ]},
+    {"title": "Exact dynamic programming: value and policy iteration", "t": 728, "points": [
+      "The optimal value function is the maximum achievable value from a state over all policies; once known, acting optimally reduces to a greedy one-step lookahead.",
+      "Value iteration initializes values to zero and repeatedly applies the Bellman optimality update, guaranteed to converge because the Bellman operator is a contraction.",
+      "A grid-world demo shows value information propagating backward from the goal cell through the state space one step at a time, pure dynamic programming with nothing hard-coded.",
+      "Policy evaluation replaces the max with an expectation under a fixed policy; policy iteration alternates evaluation with greedy improvement and converges in finitely many steps.",
+      "Limitations: these methods need a known dynamics model and tabular, small, discrete state spaces, making them impractical for high-frequency or high-dimensional robots."
+    ]},
+    {"title": "Q-functions and model-free Q-learning", "t": 1397, "points": [
+      "Q-functions absorb the dynamics expectation into the value estimate during training, so test-time acting needs only an argmax with no forward simulation.",
+      "The trade-off is a higher-dimensional function (conditioned on state and action) that is slightly harder to learn, but worthwhile when no reliable model exists.",
+      "Q-learning removes the model even at training time by replacing the dynamics expectation with a single sampled transition and forming a TD target.",
+      "It treats the world as its own simulator, but loses the sample efficiency of model-based methods, requiring extensive exploration as the grid-world demo shows."
+    ]},
+    {"title": "Off-policy vs on-policy: Q-learning, SARSA, and cliff walking", "t": 1672, "points": [
+      "Q-learning is off-policy: its max operator always evaluates the optimal next action regardless of which behavior policy collected the data.",
+      "Data can therefore come from random agents, old policy versions, human demonstrators, or any mixture, which makes it powerful.",
+      "SARSA replaces the max with the action actually taken, learning the value of the currently executed policy including its exploratory mistakes.",
+      "On cliff walking, Q-learning finds the optimal shortest path hugging the cliff edge, while SARSA learns a safer, longer route that avoids the risk of falling."
+    ]},
+    {"title": "Scaling up with deep Q-Networks", "t": 1894, "points": [
+      "Image observations (for example stacked 84x84 frames with 256 values per pixel) are astronomically large and cannot be stored in a table.",
+      "DQN replaces the tabular Q-function with a deep CNN over stacked raw frames, outputting one Q-value per discrete action, trained with standard Q-learning updates.",
+      "Experience replay stores transitions in a buffer and samples mini-batches, breaking temporal correlations to approximate IID data and allowing reuse of past transitions.",
+      "A delayed target network with frozen parameters decouples the bootstrapped target from the online weights, preventing instability and divergence.",
+      "Overestimation bias arises because the max over noisy estimates is always at least the max of true values; Double DQN decouples action selection (online net) from evaluation (target net)."
+    ]},
+    {"title": "Continuous actions: discretization, sampling, and DDPG", "t": 2354, "points": [
+      "Discrete-action DQN cannot enumerate an infinite continuous action space; three strategies address this with no closed-form argmax.",
+      "Discretization chops the space into a grid but explodes combinatorially with degrees of freedom; spatial discretization (fully convolutional dense Q-maps over pixels and rotations) exploits geometric structure, e.g. discovering push-before-grasp behavior.",
+      "Monte Carlo sampling draws candidate actions and evaluates Q on each, while the cross-entropy method iteratively refits a Gaussian to elite high-Q actions (QT-Opt: 580K real grasps with a huge replay buffer), but pays N-by-K forward passes at test time and can miss multimodal optima.",
+      "DDPG learns the argmax with a second actor network that directly outputs the maximizing action, collapsing the search into one forward pass alongside a TD-trained critic.",
+      "DDPG explores by adding Gaussian noise to the actor output rather than epsilon-greedy random actions, but is notoriously brittle and hyperparameter-sensitive, especially the noise scale."
+    ]}
+  ],
+  "takeaways": [
+    "RL surpasses imitation learning's expert ceiling by optimizing expected return through environment interaction, and the expectation makes even discontinuous rewards smoothly optimizable.",
+    "The Bellman equation and bootstrapping convert infinite-horizon planning into recursive one-step updates, underpinning value iteration and policy iteration with provable convergence under a known model and tabular states.",
+    "Q-functions remove the dynamics model at test time and Q-learning removes it at training time too; the max operator makes Q-learning off-policy, while SARSA's on-policy update yields safer, risk-aware behavior.",
+    "DQN scales RL to pixels using a CNN plus two crucial stabilizers, experience replay and a delayed target network, with Double DQN correcting the max-induced overestimation bias.",
+    "Continuous-action robotics demands either discretization, sampling/cross-entropy search, or a learned actor (DDPG); each trades off test-time compute, scalability, and training stability.",
+    "Every step up in capability (model-free, deep, continuous) sacrifices something, typically convergence guarantees and sample efficiency, in exchange for applicability to real robotic problems."
+  ]
+}

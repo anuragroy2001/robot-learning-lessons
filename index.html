@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Robot Learning 2026 — Lessons</title>
+  <link rel="preconnect" href="https://www.youtube.com" />
+  <link rel="preconnect" href="https://i.ytimg.com" />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">
+      <span class="brand-mark">◢◣</span>
+      <span class="brand-text">
+        <strong>Robot Learning 2026</strong>
+        <small>ETH Zürich · Lecture-by-lecture lessons</small>
+      </span>
+    </a>
+    <div class="topbar-right">
+      <div class="search" id="search">
+        <input id="searchInput" type="search" placeholder="Search all lessons…  ( / )" autocomplete="off" spellcheck="false" />
+        <div class="search-results" id="searchResults" hidden></div>
+      </div>
+      <div class="progress-pill" id="globalProgress" title="Lectures marked complete"></div>
+      <a class="src-link" id="playlistLink" href="#" target="_blank" rel="noopener">Playlist ↗</a>
+    </div>
+  </header>
+
+  <main id="app"><div class="loading">Loading course…</div></main>
+
+  <footer class="footer">
+    <span>Study notes generated from lecture transcripts · videos hosted on YouTube</span>
+  </footer>
+
+  <!-- YouTube IFrame API (loaded on demand by app.js) -->
+  <script src="assets/app.js"></script>
+</body>
+</html>

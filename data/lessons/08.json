@@ -1,0 +1,106 @@
+{
+  "nn": "08",
+  "tagline": "How robots learn to dream: from action-conditioned latent dynamics to internet-scale video world models that let agents plan in imagination.",
+  "summary": [
+    "This lecture develops the concept of a world model: a learned, action-conditioned model of environment dynamics that predicts a distribution over future states given the current state, an action, and a memory of the past. Unlike a policy or VLA, which maps state and goal directly to actions, a world model captures the transition dynamics P(s_{t+1} | s_t, a_t), giving an agent an internal sense of physical causality. With such a model an agent can imagine the consequences of candidate actions, roll out and score many hypothetical trajectories for the cost of a single real one, and act ahead of perception, much like a baseball batter anticipating a fastball.",
+    "The lecture traces the evolution of these models. Early action-conditioned models operated directly in pixel space, predicting optical flow that warps the current frame (Finn et al.) and planning with visual MPC plus the cross-entropy method (visual foresight), but suffered from blurriness, drift, and expense. Latent world models compressed observations into compact codes and planned there: the original World Models paper (VAE vision, MDN-RNN memory, tiny evolution-trained controller), and the RSSM (PlaNet) which split the latent into a deterministic recurrent path and a stochastic part with a learned prior and KL loss to prevent imagination drift. Dreamer amortized planning into an actor-critic trained by backpropagation through the differentiable latent dynamics, and DayDreamer showed a quadruped learning to walk from one hour of real interaction.",
+    "Because domain-specific latent models do not transfer, the lecture turns to internet-scale generative video models, addressing how to tokenize video compactly (spatial, temporal, and adaptive compression) and where actions should live. Two video-based paradigms emerge: world-action models (WAMs) that jointly generate video and actions from a pre-trained video backbone (e.g. Dream Zero), and video-action models (VAMs) that freeze a video backbone and train a lightweight inverse dynamics head on robot data (e.g. Mimic Video). Pre-trained video backbones bake in dynamics and causality, making robotics fine-tuning far more sample-efficient. Finally, the JEPA family asks whether pixels need predicting at all, learning to predict next-frame embeddings while combating representation collapse."
+  ],
+  "learning_objectives": [
+    "Define a world model formally as an action-conditioned distribution over next states given current state, action, and memory, and contrast it with a policy/VLA.",
+    "Explain why imagination-based planning and rollouts make world models attractive, and the trade-offs versus hand-engineered physics simulators.",
+    "Describe the architecture and training of latent world models (VAE + RNN/MDN controller, RSSM, Dreamer) and the drift problem that learned priors and KL regularization solve.",
+    "Analyze the three axes of video tokenization (spatial, temporal, adaptive) and why naive frame-by-frame tokenization is infeasible at scale.",
+    "Compare world-action models (WAMs) and video-action models (VAMs) across data requirements, cross-embodiment transfer, retention of pre-trained knowledge, and RL-in-imagination.",
+    "Explain the JEPA paradigm of predicting latent embeddings instead of pixels and the representation-collapse problem it must avoid."
+  ],
+  "key_concepts": [
+    {"term": "World model", "definition": "A learned model of environment dynamics that outputs a distribution over the next state conditioned on the current state, the action taken, and a memory of the past, P(s_{t+1} | s_t, a_t, h_t); crucially it must be action-conditioned."},
+    {"term": "Imagination / planning in latent space", "definition": "Running rollouts through a world model 'in the head' to score and select action sequences, or to train a policy entirely on imagined trajectories without costly real-world interaction."},
+    {"term": "Learned simulator analogy", "definition": "A world model is a data-driven alternative to hand-engineered physics engines: it learns whatever dynamics appear in the training data (robot logs, video) but is bounded by that data, trading explicit physical laws for learned generality."},
+    {"term": "Flow-based pixel prediction", "definition": "Instead of generating full frames, the model predicts a flow field that warps the current image into the next (Finn et al. 2016), making prediction more tractable, structured, and object-agnostic, aiding generalization to unseen objects."},
+    {"term": "Visual MPC / visual foresight", "definition": "Model predictive control performed entirely in pixel space using the cross-entropy method to sample and refine action sequences toward a goal specified by a pixel target or image classifier, trained on autonomously collected interaction."},
+    {"term": "Latent world model (World Models, 2018)", "definition": "Three modules: a VAE vision encoder, an MDN-RNN memory model that predicts a distribution over next latents, and a small controller trained by black-box evolutionary optimization on latent plus hidden state."},
+    {"term": "Imagination drift", "definition": "Distribution mismatch where an RNN trained on real encoded latents must feed its own hallucinated latents back during imagination; fixed by learning a prior over z_t given the hidden state h_t."},
+    {"term": "Recurrent State-Space Model (RSSM)", "definition": "PlaNet's design splitting the latent into a deterministic recurrent hidden state h_t (never sampled) and a stochastic latent z_t; a learned prior conditioned on h_t plus a KL loss to the posterior keeps imagined latents in-distribution."},
+    {"term": "Dreamer", "definition": "Replaces test-time cross-entropy planning with an actor-critic trained by backpropagating through the differentiable RSSM dynamics during imagination, so only the policy runs at deployment; DayDreamer applies this on real robots."},
+    {"term": "Video tokenization axes", "definition": "Three composable compression strategies: spatial (deeper/strided VQ encoders), temporal (merging frames causally or via 3D tubelets), and adaptive (more tokens for complex/dynamic scenes), needed to fit long clips into a context window."},
+    {"term": "World-action model (WAM)", "definition": "A single model that jointly generates future video and predicts the actions producing it (actions as outputs), typically initialized from a pre-trained video backbone; e.g. Dream Zero."},
+    {"term": "Video-action model (VAM)", "definition": "A frozen internet-pretrained video backbone whose features feed a lightweight inverse dynamics model trained only on robot data; the backbone supplies dynamics, the head learns control; e.g. Mimic Video."},
+    {"term": "Video backbone advantage", "definition": "Video pre-training bakes in temporal dynamics and physical causality (unlike static image-text VLM pre-training), so robot fine-tuning need only learn control, yielding large gains in sample efficiency."},
+    {"term": "JEPA", "definition": "Joint Embedding Predictive Architecture that predicts the next frame's embedding rather than its pixels, avoiding a decoder; its central challenge is representation collapse, mitigated by EMA target encoders, frozen encoders, or Gaussian regularizers."}
+  ],
+  "sections": [
+    {"title": "Motivation: world models and acting ahead of perception", "t": 770, "points": [
+      "A baseball fastball reaches the plate in ~400 ms while visual signals take ~100 ms to reach the brain, leaving too little time to react purely from perception.",
+      "Batters succeed by using an internal world model that predicts where the ball will go, initiating the swing from the prediction rather than the percept.",
+      "A good world model lets an agent simulate consequences, plan ahead, and act ahead of incoming sensory information.",
+      "The goal of the lecture is to bring this predictive, imagination-based capability into machine learning for robotics."
+    ]},
+    {"title": "World model vs. policy; the learned-simulator view", "t": 886, "points": [
+      "A policy/VLA asks 'given state and goal, what action?'; a world model asks 'given state and action, what happens next?', modeling P(s_{t+1} | s_t, a_t).",
+      "Policies are comparatively blind to physical causality with no explicit temporal model of why actions cause outcomes.",
+      "With learned dynamics an agent can imagine futures, score rollouts, and execute only the best plan, exploring many trajectories for the cost of one real one.",
+      "A world model is like a data-driven, learned simulator: it generalizes to anything captured in data but is bounded by that data, unlike hand-coded physics engines that are accurate only for what was explicitly modeled.",
+      "Defining requirement: a world model is action-conditioned and uses memory both for partial observability and for temporal context such as motion; a pure text-to-video model is not strictly a world model."
+    ]},
+    {"title": "Pixel-space models: flow prediction and visual foresight", "t": 1246, "points": [
+      "Finn et al. (2016) predict an optical flow field that warps the current frame into the next given the action, rather than generating full pixels from scratch.",
+      "Flow prediction is more tractable, structured, and less prone to hallucination, and being object-agnostic it generalizes better to unseen objects.",
+      "Visual foresight casts this as visual MPC in pixel space, with goals given by clicking target pixels or an image classifier and planning via the cross-entropy method.",
+      "Training data is collected autonomously through largely random robot interaction (self-supervised, no human labels).",
+      "Limitations: L2 loss yields blurry averaged predictions, errors accumulate (drift) over long horizons, and evaluating full image sequences per candidate action is computationally expensive."
+    ]},
+    {"title": "The original latent World Models architecture", "t": 1610, "points": [
+      "Idea: compress observations into a compact latent and do all dynamics and planning in latent space, since most raw-pixel information is irrelevant for control.",
+      "Three modules: a VAE vision encoder, an RNN memory model, and a small controller mapping latent z and hidden state h to actions.",
+      "Reconstructions need not be pixel-perfect; the latent z only needs to carry enough information for the controller to act.",
+      "The memory uses an RNN with a mixture density network so multi-modal next-state distributions are captured rather than averaged by a single Gaussian.",
+      "The controller is a single fully connected layer trained by black-box evolutionary optimization (akin to CEM), since stochastic-sampling rollouts make end-to-end differentiation hard."
+    ]},
+    {"title": "Imagination drift and the RSSM fix (PlaNet)", "t": 1977, "points": [
+      "Drift problem: the RNN is trained on real encoded latents but must feed its own hallucinated latents back during imagination, causing distribution mismatch.",
+      "The VAE is trained independently of the RNN, encoding observations but not the model's beliefs, so a learned prior over z_t given h_t is missing.",
+      "RSSM splits the latent into a deterministic recurrent path h_t (never sampled) and a stochastic latent z_t capturing uncertainty.",
+      "During training z_t is inferred from observations (posterior); during imagination z_t is sampled from a learned prior conditioned only on h_t, with a KL loss keeping prior near posterior.",
+      "This keeps imagined latents in regions the model understands and the deterministic path uncorrupted, enabling stable long rollouts."
+    ]},
+    {"title": "Dreamer, DayDreamer, and the Dreamer lineage", "t": 2272, "points": [
+      "PlaNet still runs the cross-entropy method from scratch at every step, which is expensive; Dreamer V1 amortizes planning into a learned actor-critic.",
+      "Dreamer trains the actor-critic by backpropagating through the differentiable RSSM dynamics during imagination, so deployment needs only the policy, no planning loop.",
+      "DayDreamer applies Dreamer to real robots with the same algorithm and asynchronous training/inference, learning quadruped walking from ~1 hour of real interaction.",
+      "Like the Matrix 'training in a dream', the policy gains the equivalent of days of experience purely in imagination.",
+      "Lineage: World Models (proof of concept) to RSSM/PlaNet to Dreamer V1 to V2/V3 (categorical latents, KL balancing, Minecraft diamonds from pixels) to V4 (offline, video pre-training via flow matching, transformer KV-cache memory)."
+    ]},
+    {"title": "Scaling to internet video: tokenization and where actions live", "t": 2778, "points": [
+      "Domain-specific latents (Minecraft, DM Control, a single robot) do not transfer; a general visual world model needs internet-scale video.",
+      "Naive frame-by-frame ViT tokenization explodes context: ~256 tokens/frame x 200 frames is over 50k tokens for a 10s clip, near GPT-4's limit.",
+      "Video is highly redundant; three composable compression axes are spatial (VQ encoders, strides), temporal (causal aggregation or 3D tubelets), and adaptive (more tokens for complex/dynamic scenes).",
+      "Causal tokenizers (used by Dreamer V4, Cosmos) suit streaming/control; 8x spatial and 8x temporal compression can shrink a 10s clip to ~100 tokens.",
+      "Where actions live: world-action models (WAMs, e.g. Dream Zero) jointly output video and actions from a pre-trained backbone; video-action models (VAMs) freeze the backbone and train a lightweight inverse dynamics model on robot data."
+    ]},
+    {"title": "Why video backbones: Mimic Video and Cosmos/Dream Zero", "t": 3273, "points": [
+      "Standard VLAs fine-tune a static image-text VLM with large teleop datasets, paying a high data cost because the VLM lacks temporal dynamics and physical causality.",
+      "A pre-trained video backbone already encodes dynamics and causality, so fine-tuning only needs to learn control, cutting data needs; Mimic Video reports ~10% sample-efficiency gains over pi-0.5-style models.",
+      "An oracle experiment showed near-perfect action decoding from ground-truth future-frame latents, so the bottleneck is video prediction quality, not action decoding; better video models directly improve control.",
+      "Mimic Video uses Cosmos Predict 2 with partial denoising (extracting a latent visual plan at an intermediate flow time) and independent flow schedules for video and action components.",
+      "Dream Zero is a single causal diffusion/transformer model jointly denoising video and actions (flow matching, teacher forcing); running autoregressively with KV cache, it can swap in ground-truth observations to bypass compounding errors, with strong few-shot, cross-task results at 14B parameters."
+    ]},
+    {"title": "WAM vs. VAM trade-offs and the JEPA alternative", "t": 3955, "points": [
+      "Action-conditioned world models can train on broad data (successes, failures, play) but need more task labels for instruction conditioning (e.g. hindsight relabeling at scale).",
+      "VAMs/WAMs gain cross-embodiment ability because backbones are robot-agnostic and only the action decoder needs robot data; cross-embodiment is still open for action-conditioned models.",
+      "Video-action models better retain pre-trained capabilities, whereas action-conditioning learned from scratch can partially destroy pre-trained knowledge.",
+      "Action-conditioned world models uniquely support going beyond imitation via RL in imagination, not yet shown for the video paradigm.",
+      "JEPA predicts the next frame's embedding instead of pixels (no decoder, cheaper, no wasted capacity), but must avoid representation collapse via EMA target encoders (V-JEPA 2), frozen pre-trained encoders (DINO-WM), or Gaussian regularizers.",
+      "All approaches answer the same prediction equation but differ in how state is represented, where actions live, and what data can be used."
+    ]}
+  ],
+  "takeaways": [
+    "A world model is fundamentally an action-conditioned, memory-equipped distribution over next states; this is what separates it from a policy/VLA and what enables planning and acting ahead of perception.",
+    "Working in a compact latent space rather than raw pixels is the key enabler for tractable, stable world models; the central difficulty is preventing imagination drift, solved by learned priors and KL regularization in the RSSM and amortized planning in Dreamer.",
+    "World models are learned simulators: they generalize to whatever dynamics appear in their training data and can train policies cheaply in imagination (DayDreamer learned walking from one hour of real data), but they are bounded by that data.",
+    "Scaling to internet-scale video requires aggressive, composable video tokenization (spatial, temporal, adaptive) and a choice of where actions live, defining the WAM vs. VAM paradigms.",
+    "Pre-trained video backbones bake in dynamics and physical causality that static-image VLMs lack, so robot fine-tuning reduces to learning control and becomes markedly more sample-efficient.",
+    "Open trade-offs remain: action-conditioned models handle broad data and RL-in-imagination but transfer poorly across embodiments, while video-action models transfer and retain pre-trained knowledge; JEPA-style latent prediction offers a decoder-free alternative if representation collapse is controlled."
+  ]
+}

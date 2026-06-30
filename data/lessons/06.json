@@ -1,0 +1,102 @@
+{
+  "nn": "06",
+  "tagline": "From autoencoders to diffusion to flow matching: the generative toolkit that lets robot policies represent the full, multimodal distribution over actions.",
+  "summary": [
+    "Robot behavior is fundamentally multimodal: the mapping from observations to actions is a distribution, not a function, because of stochasticity in how a goal can be reached and inconsistency across expert demonstrations. A deterministic policy trained with mean squared error is forced to predict the average of all demonstrations, which can produce nonsensical behavior such as steering straight into an obstacle that experts avoided by going either left or right. Generative models give us the machinery to represent and sample from the full action distribution instead of collapsing to its mean.",
+    "The lecture develops three families of generative models that each attack distribution modeling from a different angle. Autoencoders compress data into a latent code; variational autoencoders (VAEs) make that latent space probabilistic and sampleable using the reparameterization trick, and VQ-VAEs replace the continuous latent with a discrete learned codebook so the data can be treated as tokens. Diffusion models skip explicit bottlenecks and instead learn to iteratively denoise pure Gaussian noise back into clean data, trained by predicting the injected noise with a simple MSE loss. Flow matching learns a velocity field that transports noise to data along straight, deterministic paths, requiring far fewer integration steps.",
+    "These methods are the engine behind recent advances in robot learning. VQ-VAEs tokenize images, videos, latent actions, and discretized robot actions for transformer-based systems. Diffusion Policy denoises action sequences conditioned on observations and handles multimodality well, with follow-ups (Octo, DiT-style block policies) improving scaling and stability. Flow matching, with rectified-flow straightening, has become the default for vision-language-action models such as Pi-Zero. The unifying lesson is that representing multimodal action distributions correctly, rather than regressing to a mean, is what makes modern policies work."
+  ],
+  "learning_objectives": [
+    "Explain why imitation policies must model a distribution over actions and how MSE-based deterministic policies fail on multimodal data.",
+    "Describe the autoencoder, VAE, and VQ-VAE architectures, including the reparameterization trick, the ELBO objective, and the straight-through gradient estimator.",
+    "Derive the core ideas of diffusion models: the forward noising process, the noise-prediction reverse process, the closed-form 'teleport' to any timestep, and DDPM versus DDIM sampling.",
+    "Explain how conditioning and classifier-free guidance steer generation toward a goal, prompt, or observation.",
+    "Contrast flow matching with diffusion and explain how rectified flow straightens transport paths to reduce integration steps.",
+    "Identify how each generative family appears in real robot-learning systems (VQ-VAE tokenizers, Diffusion Policy, Pi-Zero flow-matching VLAs)."
+  ],
+  "key_concepts": [
+    {"term": "Multimodal action distribution", "definition": "The observation-to-action mapping in robotics is a distribution, not a function, due to stochasticity (many ways to reach a goal) and expert inconsistency (different demonstration modes); policies must learn the full distribution rather than its mean."},
+    {"term": "Autoencoder", "definition": "An encoder-decoder pair trained self-supervised with reconstruction loss; the bottleneck forces a compressed latent representation, but the latent space is unstructured and the model is deterministic, so it cannot generate new samples."},
+    {"term": "Variational Autoencoder (VAE)", "definition": "Encodes inputs to a distribution over latents (a Gaussian mean and variance) rather than a point, regularizes the posterior toward a prior via a KL term, and maximizes the evidence lower bound (ELBO), enabling sampling new latents at test time."},
+    {"term": "Reparameterization trick", "definition": "Rewrites a stochastic sample z = mu + sigma (elementwise) epsilon, with epsilon drawn from a fixed standard normal, so randomness is external and gradients flow through mu and sigma; far lower variance than the score-function (REINFORCE) estimator."},
+    {"term": "Prior mismatch / posterior collapse", "definition": "Two VAE failure modes: a high-capacity decoder can ignore the latent z and model P(x) directly (collapse); and sampling latents in regions never seen in training (e.g. between left and right modes) makes the decoder hallucinate unsafe outputs (mismatch)."},
+    {"term": "VQ-VAE", "definition": "Replaces the continuous latent with a discrete codebook of K learned vectors; the encoder output is snapped to its nearest codebook vector via argmin, eliminating posterior collapse and turning data into discrete tokens."},
+    {"term": "Straight-through estimator", "definition": "Because the argmin quantization step has zero gradient almost everywhere, the backward pass pretends quantization did not happen and copies the decoder-input gradient directly to the encoder output; validity relies on a commitment loss keeping encoder and codebook vectors close."},
+    {"term": "Diffusion forward/reverse process", "definition": "The forward process iteratively adds Gaussian noise per a variance schedule beta until the sample is pure noise; the reverse process trains a network to denoise. The network predicts the added noise (an easy regression target) rather than the previous clean image."},
+    {"term": "Noise-prediction objective and teleportation", "definition": "Diffusion training reduces to MSE between true and predicted noise; using the closed-form product of alphas, a clean sample can be jumped (teleported) to any noisy timestep in one step, enabling efficient O(1) training instead of unrolling all steps."},
+    {"term": "DDPM vs DDIM sampling", "definition": "DDPM denoises stochastically (re-injecting noise each step to preserve diversity) over ~1000 steps; DDIM decouples inference from training steps, uses the inverse teleport formula to estimate the clean sample, and is deterministic, allowing ~20 steps for real-time control."},
+    {"term": "Classifier-free guidance", "definition": "Trains one network for both conditional and unconditional generation by randomly dropping the condition during training; at inference it blends predictions, moving along (uncond + w (cond - uncond)) where the guidance scale w trades prompt fidelity against diversity."},
+    {"term": "Diffusion Policy", "definition": "Applies diffusion to action sequences: denoise a sequence of actions conditioned on the current observation (computed once before K denoising steps), using a 1D temporal U-Net with FiLM conditioning or a transformer with cross-attention; handles multimodality well."},
+    {"term": "Flow matching", "definition": "Learns a velocity field transporting samples along straight, deterministic paths from noise (t=0) to data (t=1); at inference, integrate the velocity with an ODE solver (e.g. Euler). Equivalent to diffusion under a linear schedule but needs no complex noise schedule and fewer steps."},
+    {"term": "Rectified flow", "definition": "Straightens flow-matching paths that cross (and thus force curved velocity fields) by iteratively retraining on coupled noise-data pairs generated by the current flow, untangling trajectories so integration needs even fewer steps."}
+  ],
+  "sections": [
+    {"title": "Why generative models: multimodality in robot actions", "t": 15, "points": [
+      "The observation-to-action mapping is a distribution, not a function; deterministic behavior cloning with MSE forces the policy toward the mean of all demonstrations.",
+      "Two sources of multimodality: stochasticity (a 7-DoF arm has infinitely many ways to reach the same goal) and expert inconsistency (side grasp vs top-down grasp, faster vs slower).",
+      "Averaging failure example: a policy may drive straight into an obstacle instead of choosing the left or right path experts actually took.",
+      "Goal: represent and sample from a high-dimensional, multimodal distribution over actions; the lecture covers autoencoders, diffusion, and flow models."
+    ]},
+    {"title": "Generative modeling as a learned transformation", "t": 184, "points": [
+      "All generative models (VAE, diffusion, flow, GAN) share one idea: a learned transformation from a simple tractable distribution (e.g. a standard Gaussian) into a complex data distribution P_data.",
+      "Targets can be images of cats or, for robotics, action trajectories.",
+      "Latent variable models index distinct modes (go left vs go right) through a latent z, conditioning the policy on a choice of mode.",
+      "Open question from imitation learning: how to actually train an encoder that compresses expert actions into the latent z."
+    ]},
+    {"title": "Autoencoders and their limitations", "t": 276, "points": [
+      "An encoder f compresses input x to a compact latent z; a decoder g reconstructs x, trained self-supervised with an L2 loss and no labels.",
+      "The bottleneck forces preservation of the most informative features to achieve low reconstruction error.",
+      "Limitations: the latent space has no enforced structure, the only regularizer is bottleneck dimensionality, and the model is deterministic.",
+      "Being deterministic means each input maps to one point, so there is no distribution to sample from at test time."
+    ]},
+    {"title": "Variational autoencoders and the reparameterization trick", "t": 400, "points": [
+      "The encoder outputs a Gaussian (mean and variance) over z; sampling z and decoding, plus a KL term pulling the posterior toward the prior, makes the model generative via the ELBO.",
+      "The stochastic sampling step is not differentiable; the score-function (REINFORCE) estimator works but has very high variance because the gradient cannot see into how z depends on parameters.",
+      "The reparameterization trick writes z = mu + sigma (elementwise) epsilon with epsilon ~ N(0, I) fixed, moving randomness aside so gradients flow through mu and sigma.",
+      "At test time the encoder is unnecessary for generation: sample z from the prior and decode.",
+      "Failure modes: posterior collapse (a strong decoder ignores z) and prior mismatch (sampling between modes makes the decoder hallucinate, dangerous for robot safety)."
+    ]},
+    {"title": "VQ-VAE: discretizing the latent into a codebook", "t": 943, "points": [
+      "Replace the continuous Gaussian latent with a discrete codebook of K learned vectors; the encoder output is snapped to its nearest codebook vector via argmin, preventing posterior collapse.",
+      "argmin is piecewise constant with zero gradient almost everywhere; the straight-through estimator copies the decoder-input gradient back to the encoder output.",
+      "The loss has three terms: reconstruction (via straight-through), codebook loss (moves codes toward encoder outputs), and commitment loss (keeps encoder outputs near their assigned code).",
+      "Generation uses a second stage: encode the dataset into discrete token sequences and train a prior (e.g. an autoregressive transformer) over them, then sample tokens, look up vectors, and decode.",
+      "Remaining issues: codebook collapse (only a few codes used, motivating FSQ), fixed codebook size, and MSE-induced blur; used to tokenize images/videos (Gaia, Cosmos), latent actions (LAPA, Genie), and discretized actions for VLAs."
+    ]},
+    {"title": "Diffusion models: forward noising and noise-prediction reverse", "t": 1453, "points": [
+      "Forward process iteratively adds Gaussian noise as a weighted sum of signal decay and a noise term scaled by the variance schedule beta until information is destroyed.",
+      "The reverse distribution is intractable, so instead of predicting the previous clean image the network predicts the added noise given the noisy image and timestep, a clean MSE regression target.",
+      "The training objective is the ELBO extended over T steps; because forward and reverse Gaussians share variance, the KL reduces to an L2 distance between means, simplifying (per DDPM) to MSE between true and predicted noise.",
+      "Efficient training uses the closed-form product of alphas to teleport a clean sample x0 to any noisy timestep in one step, avoiding O(T) unrolling.",
+      "Each denoising step is a small local correction, an easier learning problem than one-shot generation."
+    ]},
+    {"title": "Sampling, conditioning, and classifier-free guidance", "t": 1934, "points": [
+      "DDPM sampling computes a predicted mean (subtract scaled predicted noise, renormalize) then re-injects Gaussian noise to preserve sample diversity, but needs ~1000 slow steps.",
+      "DDIM decouples inference from training steps, uses the inverse teleport formula to estimate the clean image and re-noise just enough to reach the next of a small subset (e.g. 20) of steps, and is deterministic.",
+      "Unconditional generation samples P(x) with no control; conditioning passes side information c into the noise predictor while keeping training unchanged.",
+      "The network can learn to ignore c; classifier guidance needs a separate per-noise-level classifier, while classifier-free guidance randomly drops c during training to learn both conditional and unconditional modes.",
+      "At inference, blend predictions along uncond + w (cond - uncond); a larger guidance scale w yields sharper, more prompt-consistent output at the cost of diversity."
+    ]},
+    {"title": "Diffusion Policy and its follow-ups", "t": 2324, "points": [
+      "Diffusion Policy (Chi, 2023) denoises a sequence of robot actions instead of pixels, conditioning the noise-prediction network on the current observation; trained with DDPM, inferred with DDIM.",
+      "It requires no future-state prediction and computes the observation embedding only once before all K denoising steps for efficiency.",
+      "Conditioning is injected via FiLM into a 1D temporal U-Net, or via cross-attention in a transformer variant; multimodality is handled well.",
+      "Diffusion policies are strong specialists but harder to scale to generalist multitask policies, and the transformer variant is brittle to hyperparameters.",
+      "Octo trains a high-capacity transformer on ~800k trajectories with readout tokens feeding a conditional diffusion head; DiT-style block policies swap cross-attention for AdaLN-Zero modulation for more stable scaling on long-horizon dexterous tasks."
+    ]},
+    {"title": "Flow matching, rectified flow, and conclusion", "t": 2621, "points": [
+      "Flow matching learns a velocity field transporting noise (t=0) to data (t=1) along straight deterministic paths, integrated at inference with an ODE solver such as Euler, with no complex noise schedule.",
+      "Under a linear schedule flow matching and diffusion are equivalent up to a reparameterization (velocity vs noise); straight lines are easier to learn and need fewer integration steps.",
+      "Randomly paired noise-data lines can cross, forcing the velocity field to curve; rectified flow retrains on coupled pairs generated by the current flow to untangle and straighten trajectories.",
+      "Pi-Zero (Physical Intelligence) was the first flow-matching VLA, fine-tuning a VLM to produce actions and sampling the flow time from a shifted beta distribution that emphasizes harder, noisier steps.",
+      "Summary: autoencoders/VAEs/VQ-VAEs give latent representations, diffusion (DDPM/DDIM/CFG) iteratively denoises, and flow matching transports along straight paths; all are the tools behind modern multimodal robot policies."
+    ]}
+  ],
+  "takeaways": [
+    "Robot action prediction is inherently multimodal; deterministic MSE regression collapses to the mean and fails, which is the central motivation for generative policies.",
+    "The reparameterization trick (used in VAEs and diffusion) and the straight-through estimator (used in VQ-VAEs) are recurring devices for pushing gradients through otherwise non-differentiable sampling or quantization steps.",
+    "Diffusion is made trainable by predicting the added noise with MSE and teleporting to any timestep in closed form; DDIM and classifier-free guidance make it fast and steerable enough for conditioned, real-time robot control.",
+    "Flow matching reframes generation as learning a velocity field along straight paths, equivalent to diffusion under a linear schedule but needing fewer integration steps; rectified flow straightens paths further.",
+    "These families power concrete systems: VQ-VAE tokenizers (Gaia, Cosmos, Genie), Diffusion Policy and its scalable successors (Octo, block policies), and flow-matching VLAs (Pi-Zero)."
+  ]
+}

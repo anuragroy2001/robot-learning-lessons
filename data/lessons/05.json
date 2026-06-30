@@ -1,0 +1,142 @@
+{
+  "nn": "05",
+  "tagline": "From the REINFORCE gradient to soft actor-critic: how to optimize a robot's policy directly, taming variance, off-policy reuse, and exploration along the way.",
+  "summary": [
+    "This lecture pivots from the value-based reinforcement learning of the previous week to policy-gradient methods, which parameterize the policy directly with a neural network and adjust its weights so that it produces high-reward behavior. Because the RL objective is an expectation over trajectories whose distribution we cannot evaluate analytically, the methods rely on Monte Carlo rollouts and the log-derivative (likelihood-ratio) trick to obtain a gradient that can be estimated from sampled experience. This yields the REINFORCE / vanilla policy gradient, which weights the log-probability of each action by the trajectory return.",
+    "The bulk of the lecture is a sequence of fixes that make this raw estimator usable. Reward-to-go enforces causality so that an action is only credited with rewards that follow it; subtracting a baseline (the state value) re-centers returns and slashes variance without introducing bias, leading to the advantage function. To escape the on-policy requirement that fresh data be collected after every gradient step, importance sampling reweights old data by the ratio of new-to-old action probabilities, enabling several updates per batch. Keeping the two policies close is then essential, motivating entropy bonuses, the KL-constrained TRPO, and the simpler clipped objective of PPO.",
+    "The lecture closes by uniting policy gradients with value learning in actor-critic architectures, where a learned critic supplies low-variance advantage estimates via temporal-difference bootstrapping (and can exploit privileged information at training time). Soft actor-critic completes the arc toward sample efficiency: a fully off-policy, maximum-entropy method that trains the critic from a replay buffer like DQN and re-queries the current policy on stored states. Real-robot results, ANYmal locomotion with TRPO, OpenAI's Rubik's-cube hand with PPO, and SAC manipulation, illustrate why these methods underpin modern robot learning."
+  ],
+  "learning_objectives": [
+    "Derive the policy gradient from the RL objective using the log-derivative trick and explain why the unknown environment dynamics cancel out.",
+    "Explain how reward-to-go (causality) and a subtracted baseline reduce variance without biasing the gradient, and how these combine into the advantage function.",
+    "Describe importance sampling for off-policy reuse of trajectories, including why the per-trajectory weight is unstable and how it is approximated by a per-step action ratio.",
+    "Compare TRPO and PPO as methods for constraining how far the policy may move per update, and articulate their respective guarantees and costs.",
+    "Explain the actor-critic formulation and how soft actor-critic achieves fully off-policy, maximum-entropy learning with a replay buffer."
+  ],
+  "key_concepts": [
+    {"term": "Policy gradient", "definition": "An approach that parameterizes the policy pi_theta directly and ascends the gradient of expected return J(theta), rather than learning a value function and extracting a policy via argmax."},
+    {"term": "Log-derivative (likelihood-ratio) trick", "definition": "The identity grad pi = pi * grad(log pi), obtained by multiplying and dividing by pi, which rewrites the gradient of an expectation into an expectation of grad log pi times reward that can be estimated from samples."},
+    {"term": "Monte Carlo / on-policy estimation", "definition": "Estimating the expected return by rolling out the current policy N times and averaging returns; the estimate is only valid for data drawn from the current policy, making vanilla policy gradient on-policy."},
+    {"term": "REINFORCE", "definition": "The vanilla policy gradient algorithm (Williams, 1992): sample trajectories, weight each action's grad log pi by the return, sum, and step the weights, then collect fresh data and repeat."},
+    {"term": "Reward-to-go", "definition": "Weighting an action's gradient only by the rewards accumulated from that timestep onward, respecting causality (an action cannot affect past rewards) and reducing variance without changing the expected gradient."},
+    {"term": "Baseline", "definition": "A state-dependent term b (e.g., the mean return or value function) subtracted from the reward-to-go to re-center returns; it leaves the gradient's expectation unchanged (zero bias) but greatly reduces variance."},
+    {"term": "Advantage function", "definition": "A(s,a) = Q(s,a) - V(s): how much better taking action a in state s is than the policy's average behavior; positive advantage raises an action's probability, negative lowers it."},
+    {"term": "Importance sampling", "definition": "A technique to estimate an expectation under a target distribution p using samples from another distribution q by weighting with the ratio p(x)/q(x); requires q to have non-zero support wherever p does and works best when the distributions are close."},
+    {"term": "Entropy bonus", "definition": "An added term, scaled by a temperature, that encourages the policy to stay spread out (Shannon entropy for discrete, differential entropy for Gaussian actions), preventing premature determinism and maintaining non-zero support for importance sampling."},
+    {"term": "TRPO", "definition": "Trust Region Policy Optimization (2015): maximizes the surrogate objective subject to a KL-divergence constraint, giving a monotonic-improvement guarantee but requiring the costly Fisher information matrix (second-order, ~n^2 memory and n^3 compute)."},
+    {"term": "PPO", "definition": "Proximal Policy Optimization: replaces TRPO's KL constraint with a clipped importance ratio and takes the minimum of clipped and unclipped surrogates; a first-order method that scales linearly, works with Adam, and is the backbone of RLHF/GRPO."},
+    {"term": "Actor-critic", "definition": "An architecture combining a policy (actor) optimized by policy gradient with a value function (critic) trained by TD bootstrapping to provide low-variance advantage estimates; the critic may use privileged information at training time and is discarded at test time."},
+    {"term": "Soft actor-critic (SAC)", "definition": "A fully off-policy, maximum-entropy actor-critic that trains the critic from a replay buffer (like DQN) and re-queries the current policy on stored states; balances an exploitation term and an entropy-driven exploration bonus for high sample efficiency."},
+    {"term": "Reparameterization trick", "definition": "A method to backpropagate through a stochastic sampling step (e.g., a Gaussian policy) by expressing the sample as a deterministic function of the parameters plus fixed noise; also used in variational inference and VAEs."}
+  ],
+  "sections": [
+    {
+      "title": "From value-based RL to direct policy optimization",
+      "t": 90,
+      "points": [
+        "Last lecture's methods (value/policy/Q-iteration, Q-learning, SARSA, DQN, DDPG) were all value-based: learn the worth of each action, then argmax to get the policy.",
+        "The argmax is hard to scale to high-dimensional and continuous action spaces, the recurring bottleneck of value-based control.",
+        "Policy gradients instead parameterize the policy with theta and nudge the network weights to directly produce high-reward actions.",
+        "The objective remains maximizing the expected discounted sum of rewards, with trajectory probability = initial-state distribution x product of policy and transition probabilities."
+      ]
+    },
+    {
+      "title": "Evaluating a policy with Monte Carlo rollouts",
+      "t": 158,
+      "points": [
+        "The return is an expectation over a trajectory distribution we cannot compute analytically, since the true distribution of robot movements is unknown.",
+        "We estimate it by Monte Carlo sampling: run the current policy N times, collect trajectories, and average the returns.",
+        "This relies on the assumption that all collected data come from the current policy, which is precisely what makes the method on-policy.",
+        "More samples N give a more accurate expectation; an exact gradient would require infinite samples, infeasible on real robots."
+      ]
+    },
+    {
+      "title": "Deriving the policy gradient and REINFORCE",
+      "t": 350,
+      "points": [
+        "We cannot differentiate through the robot interacting with unknown world dynamics, so the gradient of J(theta) is not directly accessible.",
+        "Writing the expectation as an integral lets us push the gradient inside, then the log-derivative trick (multiply by pi/pi) turns it into an expectation of grad log pi times reward.",
+        "Expanding log of the trajectory probability into a sum, the initial-state and transition terms do not depend on theta and cancel, leaving only grad log pi(a|s).",
+        "The result is REINFORCE / vanilla policy gradient (Williams, 1992); it resembles behavior cloning's max-likelihood gradient but weights each trajectory by its return, pushing good behavior up and bad down."
+      ]
+    },
+    {
+      "title": "Causality and reward-to-go",
+      "t": 954,
+      "points": [
+        "Vanilla REINFORCE multiplies every action's gradient by the whole-trajectory return, so a late failure (e.g., overshooting a grasp) penalizes even the good early actions.",
+        "This violates causality: an action at time t can only influence rewards at t or later, never past rewards.",
+        "Reward-to-go fixes this by weighting an action only by the rewards from its timestep to the end of the episode.",
+        "The change leaves the expected gradient unchanged while significantly reducing variance."
+      ]
+    },
+    {
+      "title": "Baselines, variance reduction, and the advantage function",
+      "t": 1089,
+      "points": [
+        "High variance persists: two trajectories returning 99 and 101 differ by only 2, yet REINFORCE scales gradients by the raw 99 and 101, drowning the true signal in noise.",
+        "Subtracting a baseline b (e.g., the mean return of ~100) re-centers returns to roughly -1 and +1, suppressing the bad behavior and reinforcing the good one.",
+        "Subtracting a state-dependent constant does not change the gradient's expected value, so it is zero-bias but strongly variance-reducing.",
+        "The reward-to-go is a noisy Monte Carlo estimate of the Q-function; pairing it with the value baseline V yields the advantage A = Q - V, which scores how much better an action is than average."
+      ]
+    },
+    {
+      "title": "Importance sampling for off-policy reuse",
+      "t": 1384,
+      "points": [
+        "Even the advantage form is on-policy: data must come from the current policy, so each batch is thrown away after one update, very wasteful for costly real-robot data.",
+        "Importance sampling estimates an expectation under the new policy using old-policy samples by reweighting with the new/old probability ratio.",
+        "It requires non-zero support (the old policy must have positive probability where the new one does) and works well only when the two policies are close.",
+        "After cancelling shared initial-state and transition terms, the trajectory weight becomes a product of per-step action-probability ratios; this is exponential in the horizon and explodes in variance, so it is taken per timestep and the state-ratio is approximated by 1, an approximation TRPO and PPO justify by keeping updates small."
+      ]
+    },
+    {
+      "title": "Entropy bonus and maintaining exploration",
+      "t": 2025,
+      "points": [
+        "Importance sampling breaks when the old policy assigned zero probability to actions the new policy now favors (zero support).",
+        "Adding an entropy bonus to the objective discourages the policy from becoming too deterministic, keeping it spread out and reducing zero-support failures.",
+        "A temperature parameter controls the trade-off: larger values spread the policy more, near-zero values make it greedy.",
+        "Use Shannon entropy for discrete actions and Gaussian differential entropy for continuous actions, where dimensionality D matches the action space (e.g., 7 for a 7-DOF arm)."
+      ]
+    },
+    {
+      "title": "Constraining policy change: TRPO",
+      "t": 2131,
+      "points": [
+        "Taking several gradient steps on one batch can push the new policy too far, making an unlikely-but-high-reward action's importance weight explode (e.g., 20x) and the gradient blow up.",
+        "TRPO (2015) constrains the update by maximizing the surrogate objective subject to a KL-divergence bound between old and new policies.",
+        "The old-policy data acts as ground truth, and the KL penalty preserves support for the new policy's actions.",
+        "It guarantees each update does not worsen true performance, but requires the Fisher information matrix (second derivatives), with ~n^2 memory and n^3 compute, hard to scale despite conjugate-gradient approximations; it powered ANYmal quadruped sim-to-real locomotion."
+      ]
+    },
+    {
+      "title": "PPO and actor-critic methods",
+      "t": 2418,
+      "points": [
+        "PPO replaces the KL constraint with a clipped importance ratio, taking the minimum of clipped and unclipped surrogates, a first-order method that scales linearly and works with Adam.",
+        "PPO trades away the monotonic-improvement guarantee and remains near on-policy, but its scalability makes it the backbone of RLHF and GRPO; OpenAI used it (with domain randomization and a separate perception net) for the 24-DOF Rubik's-cube hand in 2019.",
+        "The full PPO objective has three terms: the clipped surrogate (actor loss), a value-function loss (critic), and an entropy bonus for exploration.",
+        "This actor-critic design unites direct policy optimization with a low-variance value baseline; the critic learns via TD bootstrapping (more sample-efficient than full Monte Carlo returns, at the cost of bootstrapping bias) and may use privileged information at training time since it is discarded at test time."
+      ]
+    },
+    {
+      "title": "Soft actor-critic and recap",
+      "t": 2814,
+      "points": [
+        "SAC is fully off-policy: it trains the critic on a replay buffer like DQN, achieving the highest sample efficiency of the lecture's methods.",
+        "Its actor balances an exploitation term (expected reward of an action) with a maximum-entropy exploration bonus rewarding states that admit many good ways to succeed.",
+        "The critic minimizes a TD error and re-queries the current policy on buffered states, acting as a learned simulator estimating returns for state-action pairs never actually observed together.",
+        "Backpropagating through the sampling step uses the Gaussian reparameterization trick; SAC has real-robot demonstrations in legged stacking, quadruped manipulation, and dexterous hands, and remains popular in robotics today.",
+        "Overall arc: REINFORCE -> causality + baselines -> advantage functions -> importance sampling -> entropy regularization -> KL/PPO constraints -> SAC, a progression toward stability, low variance, and sample efficiency."
+      ]
+    }
+  ],
+  "takeaways": [
+    "Policy gradients optimize the policy directly via the log-derivative trick, sidestepping the value-based argmax bottleneck in high-dimensional action spaces; unknown dynamics conveniently cancel out of the gradient.",
+    "Vanilla REINFORCE is correct but high-variance; reward-to-go enforces causality and baselines re-center returns, both reducing variance without bias, culminating in the advantage function A = Q - V.",
+    "Importance sampling enables off-policy data reuse and multiple updates per batch, but is only valid when policies stay close and share support, motivating entropy bonuses and the KL/clip constraints of TRPO and PPO.",
+    "Actor-critic methods combine direct policy optimization (actor) with a TD-bootstrapped value critic that lowers variance and can leverage privileged training-time information.",
+    "PPO's first-order clipping makes it scalable and is the workhorse for RLHF and many robotics tasks, while soft actor-critic's fully off-policy, maximum-entropy replay-buffer training delivers the best sample efficiency for real robots."
+  ]
+}

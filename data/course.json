@@ -1,0 +1,95 @@
+{
+  "title": "Robot Learning 2026",
+  "institution": "ETH Z\u00fcrich",
+  "playlist": "https://www.youtube.com/playlist?list=PLPU18BnWYUZJx3_d901-GD6BGpeWwE2vx",
+  "lectures": [
+    {
+      "index": 1,
+      "nn": "01",
+      "id": "X0k14u6pSxw",
+      "title": "Robot Learning 2026 \u2013 Lecture 1: Introduction to Robot Learning | ETH Z\u00fcrich",
+      "duration": 3875,
+      "chapters": []
+    },
+    {
+      "index": 2,
+      "nn": "02",
+      "id": "5-Bb84eTTqQ",
+      "title": "Robot Learning 2026 \u2013 Lecture 2: Robot Control & Markov Decision Processes | ETH Z\u00fcrich",
+      "duration": 2770,
+      "chapters": []
+    },
+    {
+      "index": 3,
+      "nn": "03",
+      "id": "Ef4R5s1LqoQ",
+      "title": "Robot Learning 2026 \u2013 Lecture 3: Imitation Learning | ETH Z\u00fcrich",
+      "duration": 3037,
+      "chapters": []
+    },
+    {
+      "index": 4,
+      "nn": "04",
+      "id": "90raNpc11tQ",
+      "title": "Robot Learning 2026 \u2013 Lecture 4: Reinforcement Learning I | ETH Z\u00fcrich",
+      "duration": 3153,
+      "chapters": []
+    },
+    {
+      "index": 5,
+      "nn": "05",
+      "id": "AdTGz8YnnlE",
+      "title": "Robot Learning 2026 \u2013 Lecture 5: Reinforcement Learning II | ETH Z\u00fcrich",
+      "duration": 3143,
+      "chapters": []
+    },
+    {
+      "index": 6,
+      "nn": "06",
+      "id": "qd6Ldsuu46I",
+      "title": "Robot Learning 2026 \u2013 Lecture 6: Generative Models | ETH Z\u00fcrich",
+      "duration": 3064,
+      "chapters": []
+    },
+    {
+      "index": 7,
+      "nn": "07",
+      "id": "imSTfMJjp7M",
+      "title": "Robot Learning 2026 \u2013 Lecture 7: Sequence Modeling & Transformers | ETH Z\u00fcrich",
+      "duration": 3312,
+      "chapters": []
+    },
+    {
+      "index": 8,
+      "nn": "08",
+      "id": "cTTmUZlOF2s",
+      "title": "Robot Learning 2026 \u2013 Lecture 8: World Models | ETH Z\u00fcrich",
+      "duration": 4308,
+      "chapters": []
+    },
+    {
+      "index": 9,
+      "nn": "09",
+      "id": "dtofzDY9zuo",
+      "title": "Robot Learning 2026 \u2013 Lecture 9: Generalist Robot Policies | ETH Z\u00fcrich",
+      "duration": 3809,
+      "chapters": []
+    },
+    {
+      "index": 10,
+      "nn": "10",
+      "id": "CxhrjQuGEuE",
+      "title": "Robot Learning 2026 \u2013 Lecture 10: Embodied Reasoning and Test-time Scaling | ETH Z\u00fcrich",
+      "duration": 3341,
+      "chapters": []
+    },
+    {
+      "index": 11,
+      "nn": "11",
+      "id": "eL4lcy1KNzE",
+      "title": "Robot Learning 2026 \u2013 Lecture 11: Frontier & Open Problems | ETH Z\u00fcrich",
+      "duration": 3725,
+      "chapters": []
+    }
+  ]
+}

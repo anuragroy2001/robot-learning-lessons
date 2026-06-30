@@ -1,0 +1,143 @@
+{
+  "nn": "01",
+  "tagline": "An introduction to robot learning: why classical model-based robotics hits a wall, and how data-driven imitation and reinforcement learning are pushing the field toward generalist robot foundation models.",
+  "summary": [
+    "This opening lecture of ETH Zurich's Robot Learning 2026 course frames robot learning as the synthesis of two historically separate disciplines: classical robotics, which is grounded in the physical world and built on hand-engineered models of perception and control, and machine learning, which has thrived on large-scale, data-driven generalization in the digital domain. The instructor defines robot learning compactly as 'solving robotics via machine learning' and motivates it by tracing the history of autonomy from Shakey the robot (1966) and the rigid 'sense-plan-act' loop of industrial arms to today's humanoids, which still depend on near-perfect state estimation and fail catastrophically when perception or planning is even slightly off.",
+    "A central theme is Moravec's paradox: abstract reasoning that humans find hard (chess, mathematics) is comparatively easy to automate, whereas the sensorimotor skills that toddlers and animals perform effortlessly are extremely difficult for machines, largely because such skills cannot simply be scraped from the internet. The lecture argues that three enabling conditions have now matured: capable hardware (commercial humanoids and cheap teleoperable arms), massive compute (GPU clusters enabling neural scaling laws), and the beginnings of large robot datasets. The key conceptual unlock is treating robotics as multimodal sequence modeling, mapping image and language tokens to action tokens, so that advances from vision and NLP foundation models can transfer to robots.",
+    "The lecture also lays out the course structure and the two algorithmic families that will anchor the semester. Imitation learning is presented as supervised learning for the physical world, learning an observation-to-expert-action mapping under the classical IID assumption, while reinforcement learning learns a policy through trial-and-error reward maximization where data is explicitly non-IID because each action shapes future states. The course will move from these fundamentals and Markov decision processes toward 'scaling robot learning' with generative models, transformers, and world models, while honestly cataloguing why robotics is harder than language: data is scarce and expensive to collect, sensing is heterogeneous across embodiments, models must run in real time, and real-hardware evaluation is slow and costly."
+  ],
+  "learning_objectives": [
+    "Define robot learning as solving robotics via machine learning and explain how it bridges model-based robotics with data-driven machine learning.",
+    "Explain Moravec's paradox and articulate why sensorimotor skills are harder to learn than high-level reasoning, including the role of data availability.",
+    "Contrast the classical sense-plan-act paradigm and its closed-world assumptions with modern data-driven approaches to handling unstructured environments.",
+    "Distinguish imitation learning from reinforcement learning, including the IID versus non-IID nature of their data and their respective objectives.",
+    "Describe how framing robotics as multimodal sequence modeling lets robot learning inherit advances from vision and language foundation models.",
+    "Identify the key obstacles that make robotics harder than NLP, namely data scarcity, sensor heterogeneity, real-time constraints, and costly evaluation."
+  ],
+  "key_concepts": [
+    {"term": "Robot learning", "definition": "The study of algorithms that let a robot acquire skills or adapt to unstructured environments by learning from data and experience rather than from explicit hand-coded programming; framed in the course as solving robotics via machine learning."},
+    {"term": "Sense-plan-act loop", "definition": "The classical robotics control cycle, exemplified by Shakey, in which the robot perceives the world, computes a geometric plan in a known map, and then executes it; effective in structured settings but brittle outside them."},
+    {"term": "Moravec's paradox", "definition": "The observation (Hans Moravec, 1988) that high-level abstract reasoning is relatively easy to automate while low-level sensorimotor skills that humans find effortless are extremely hard for AI."},
+    {"term": "Closed-world assumption", "definition": "The premise underlying classical industrial robots that the environment is fully known and fixed; such robots behave as state machines and fail to adapt when conditions change."},
+    {"term": "State estimation", "definition": "Inferring the robot's and environment's configuration from sensors; modern humanoids often rely on near-perfect state estimation, so small perception or planning errors can cause catastrophic failures."},
+    {"term": "Imitation learning", "definition": "Supervised learning for the physical world: given a labeled dataset of expert demonstrations, learn a function mapping observations to expert actions, traditionally assuming IID data."},
+    {"term": "Reinforcement learning", "definition": "Learning a policy that maps states to next-best actions through trial-and-error interaction with an environment to maximize reward; in robotics the data is non-IID because actions influence future states."},
+    {"term": "IID assumption", "definition": "The assumption that data points are independent and identically distributed from one underlying distribution; it underpins classical ML theory linking training and test performance but is violated in sequential robot control."},
+    {"term": "Generalist robot policy", "definition": "The field's North Star: a robot foundation model that ingests large robotic datasets and outputs actions for any task, on any robot, in any environment, replacing single-task specialist models."},
+    {"term": "Multimodal sequence modeling", "definition": "Formulating robot control as predicting action tokens from interleaved language and image tokens, analogous to vision-language models, enabling transfer of NLP and vision advances to robotics."},
+    {"term": "Vision-Language-Action (VLA) model", "definition": "A robot policy built like a vision-language model but emitting robot actions instead of text, mapping image observations and natural-language instructions to action sequences such as end-effector poses."},
+    {"term": "Open X-Embodiment dataset", "definition": "A large international collaboration across roughly 200 institutions that pooled data from about 22 robot embodiments into a common format, intended as an ImageNet-scale dataset to bootstrap generalist robot policies."},
+    {"term": "Neural scaling laws", "definition": "Empirical relationships, proven in vision and NLP, by which model performance improves predictably with more data and compute; the lecture motivates why such scaling now appears feasible for robotics."},
+    {"term": "Behavioral cloning", "definition": "The simplest imitation-learning approach that directly regresses expert actions from observations, treated as a baseline before contrasting it with reinforcement learning's policy objective."}
+  ],
+  "sections": [
+    {
+      "title": "Course Motivation, Team, and Logistics",
+      "t": 129,
+      "points": [
+        "The course was created to fill a gap in the ETH curriculum, taught by Oier Mees (PhD in Freiburg, postdoc at Berkeley with Sergey Levine) and mentored by Professor Marc Pollefeys, with a large team of TAs and roughly 290 enrolled students.",
+        "Mondays feature about 45 minutes of lecture on algorithmic fundamentals followed by student-led paper discussions and occasional guest spotlights from industry and academia.",
+        "Thursdays are TA-led practice sessions covering the homework assignments, with an autograder used to check submissions.",
+        "The demos shown are not just eye-candy but experimental results from the very imitation- and reinforcement-learning algorithms students will implement, first in individual homeworks and later in real-robot group projects."
+      ]
+    },
+    {
+      "title": "Grading, Assignments, and Projects",
+      "t": 336,
+      "points": [
+        "There is no final exam; grading is roughly 20% paper presentation/discussion, 40% practical homework, and 40% the second-half group project on real hardware.",
+        "Students complete four individual homework assignments before moving to group projects, and are warned not to start the night before deadlines since training neural policies takes real time.",
+        "The course purchased a fleet of about 50 SO-101 arms (from Le Robot) with a puppeteering setup that makes demonstration collection easy, and will offer a set of canonical projects to keep TA load manageable.",
+        "Advanced or PhD students may pursue more challenging, research-aligned projects beyond the canonical set if they have suitable platforms or resources."
+      ]
+    },
+    {
+      "title": "A Brief History: From Shakey to Industrial Automation",
+      "t": 1351,
+      "points": [
+        "Science-fiction robots traced our evolving expectations of autonomy, from early automatons through industrial-style robots to social agents like R2-D2 and Wall-E.",
+        "Shakey (SRI/Stanford, 1966) was an early planning robot using a TV camera and sonar rangefinders in a sense-plan-act loop, and the A* path-planning algorithm was developed for it.",
+        "Through the 1970s-90s, robotics shifted to industrial automation with high-precision arms that, much like Shakey, sense the world, plan geometrically in a known map, and act.",
+        "These robots succeeded only in structured environments because they are essentially state machines, blind and unable to adapt to changes such as a shifted part on an assembly line."
+      ]
+    },
+    {
+      "title": "Defining Robot Learning and the Robotics-ML Synthesis",
+      "t": 1736,
+      "points": [
+        "Even world-class humanoids from Boston Dynamics rely on near-perfect state estimation, evidenced by QR codes plastered around test environments, and fail catastrophically (falling during door-opening or parkour) when perception or planning is slightly off.",
+        "Robot learning is defined as algorithms that let robots acquire skills or adapt to unstructured environments by learning from data and experience rather than explicit programming.",
+        "Robotics is rooted in the engineered physical world while machine learning thrives on data-driven digital generalization, and robot learning is the synthesis that brings generalization into the physical world.",
+        "The course will draw imitation learning, reinforcement learning, and representation learning from the ML toolbox to fill the gaps left by purely model-based perception and control."
+      ]
+    },
+    {
+      "title": "Moravec's Paradox and the Hardness of Manipulation",
+      "t": 2008,
+      "points": [
+        "Moravec's paradox (1988) explains why robotics is uniquely hard: abstract reasoning like chess is easy to automate, but the sensorimotor skills toddlers and animals perform effortlessly are extremely difficult for AI.",
+        "A key reason is that sensorimotor data cannot be crawled from the internet the way text and images can, so the training signal is fundamentally scarce.",
+        "The instructor illustrated this with a 2019 PhD example of a PR2 robot using point clouds and analytical grasp-pose estimation, which crushed a mug by grasping too hard.",
+        "By contrast, an orangutan can learn to use tools simply by watching and imitating, underscoring how trivial physical interaction remains a major open challenge for robots."
+      ]
+    },
+    {
+      "title": "Why We Don't Yet Have Home Robots: Hardware, Compute, Data",
+      "t": 2145,
+      "points": [
+        "Stanford's 2007 PR1 demo tidied a room but was teleoperated, showing the hardware for useful tasks has existed for years while the autonomous 'brain' was missing.",
+        "Hardware has since shifted dramatically toward commercially available, dexterous humanoids from companies like Figure, Tesla, and Boston Dynamics, but a platform without a brain is just a puppet.",
+        "Massive GPU compute now enables the neural scaling laws that worked for NLP and vision, something unavailable in 2007.",
+        "Dataset scale dwarfs robotics: a single human would need about 2 years to read ImageNet, around 60 years for GPT-2's corpus, and roughly 90,000 years for Llama 3's, highlighting the data gap robotics must close."
+      ]
+    },
+    {
+      "title": "Generalist Robot Policies as the North Star",
+      "t": 2840,
+      "points": [
+        "AlphaGo's 'move 37' showed that learned agents can discover strategies no human had conceived, motivating a shift in robotics from a hand-coded era to a discovery era.",
+        "The field's North Star is generalist robot policies: foundation models that take a large robotic dataset and output actions for any task, on any robot, in any environment.",
+        "The long-term vision is plug-and-play robot 'brains' that can be downloaded and produce reasonable, useful behavior out of the box across embodiments.",
+        "This future is being actively built, not merely theorized, through community-scale efforts to standardize data and train shared models."
+      ]
+    },
+    {
+      "title": "Open X-Embodiment and Robotics as Sequence Modeling",
+      "t": 3007,
+      "points": [
+        "The Open X-Embodiment dataset pooled data from about 200 institutions and roughly 22 robot embodiments (single arms, dual arms, navigation robots) into a common format as an ImageNet-style resource for robotics.",
+        "Models such as Octo, RT-2, and Pi-zero were trained on this data to produce early generalist policies.",
+        "A trained policy maps a current image observation plus a natural-language instruction (e.g., 'pick up the spoon') to a sequence of actions such as end-effector poses.",
+        "Replacing the robot image with an internet image and the action output with a caption reveals the structure of a vision-language model, so robotics becomes multimodal sequence modeling over language, image, and action tokens, letting it inherit vision and NLP advances."
+      ]
+    },
+    {
+      "title": "Why Robotics Is Still Harder Than Language",
+      "t": 3158,
+      "points": [
+        "Robotic data is scarce and expensive because a human typically must teleoperate and supervise the robot, so even Open X-Embodiment is far smaller than LLM corpora.",
+        "Robot data is highly multimodal and heterogeneous, with many sensing modalities and different sensors and actuators across robots, making it hard to scale and learn from.",
+        "Models must run in real time for control, so model size matters; a 100-billion-parameter LLM cannot sit on a quadruped that needs fast action predictions.",
+        "Evaluating models on real hardware is tedious and costly, unlike cheap offline benchmarks in vision and NLP."
+      ]
+    },
+    {
+      "title": "The Two Algorithmic Families and Course Roadmap",
+      "t": 3285,
+      "points": [
+        "Imitation learning is supervised learning for the physical world, learning an observation-to-expert-action mapping under the IID assumption that links training and test performance.",
+        "Reinforcement learning instead learns a policy mapping states to next-best actions via trial-and-error reward maximization, where data is non-IID because each action shapes future perceptions and learning.",
+        "The first half covers fundamentals: robot control, Markov decision processes, and both imitation learning and online/offline reinforcement learning, with assignments implemented in a MuJoCo simulator using the same SO-101 arm as the real projects.",
+        "The second half, 'scaling robot learning,' covers generative models, transformers and attention applied to actions, and world models for high-level reasoning, paralleling paradigm shifts already seen in autonomous driving and humanoids."
+      ]
+    }
+  ],
+  "takeaways": [
+    "Robot learning is best understood as solving robotics via machine learning, synthesizing model-based perception and control with data-driven generalization.",
+    "Classical sense-plan-act robotics is precise but brittle, working only under closed-world assumptions and near-perfect state estimation; the goal is to move past rigid state machines.",
+    "Moravec's paradox and the scarcity of sensorimotor training data explain why low-level physical skills, not high-level reasoning, are the hardest part of robotics.",
+    "Framing robot control as multimodal sequence modeling over language, image, and action tokens lets the field reuse the foundation-model advances from vision and NLP.",
+    "Imitation learning (IID, supervised) and reinforcement learning (non-IID, reward-driven) are the two algorithmic families that anchor the course.",
+    "Despite progress, robotics still trails language because data is scarce and costly, sensing is heterogeneous, control must be real-time, and hardware evaluation is slow."
+  ]
+}

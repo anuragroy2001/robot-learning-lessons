@@ -1,0 +1,100 @@
+{
+  "nn": "02",
+  "tagline": "From rigid-body kinematics and joint control to the Markov Decision Process framework that turns any robot into a learnable decision-making agent.",
+  "summary": [
+    "The lecture bridges classical robot control and the probabilistic formalism underlying robot learning. It begins by establishing a common mathematical language for the diverse hardware seen in robotics (quadrupeds, dexterous hands, drones, arms): every robot can be treated as a collection of rigid bodies whose poses live in the special Euclidean groups SE(2) for planar motion and SE(3) for full spatial motion, represented compactly with homogeneous transformation matrices that chain together to relate sensor, base, and end-effector frames.",
+    "Building on rigid bodies, the lecture introduces articulated robots as chains of links connected by joints (predominantly revolute), characterizes their degrees of freedom via the Kutzbach criterion, and distinguishes the key spaces a robot operates in: configuration space (the manifold of joint values, which can be non-Euclidean like a torus), workspace (reachable physical points), and task space (where the objective lives, independent of embodiment). It covers the mappings between these spaces—deterministic forward kinematics versus the harder, often non-unique inverse kinematics solved by optimization—then trajectory generation through interpolation (linear vs. quintic splines) and PID feedback control to track trajectories despite friction, gravity, and noise.",
+    "The second half pivots to the machine-learning view. A policy is framed as a conditional distribution over actions given observations, with the crucial distinction between latent states and partial, lossy observations. The lecture formalizes the Markov property and assembles the full Markov Decision Process tuple (states, actions, transition probabilities, rewards), discussing discrete vs. continuous spaces, deterministic vs. stochastic dynamics, sparse vs. dense rewards, trajectories, finite vs. infinite horizons with discounting, and finally the learning objective: finding the policy that maximizes expected discounted return across stochastic trajectories."
+  ],
+  "learning_objectives": [
+    "Represent robot poses and frame relationships using SE(2)/SE(3) and homogeneous transformation matrices, including the orthogonality and unit-determinant conditions for valid rotations.",
+    "Model articulated robots as chains of links and joints, count degrees of freedom with the Kutzbach criterion, and distinguish configuration space, workspace, and task space.",
+    "Explain forward vs. inverse kinematics, why IK is non-unique and often requires optimization, and how trajectories are generated and tracked with interpolation and PID control.",
+    "Define a policy as a conditional action distribution and distinguish latent states from partial observations under the Markov property.",
+    "State the full MDP tuple and reason about discrete/continuous spaces, deterministic/stochastic transitions, and sparse/dense reward design.",
+    "Formulate the reinforcement-learning objective as maximizing expected discounted return over trajectories, including the role of the horizon and discount factor."
+  ],
+  "key_concepts": [
+    {"term": "Rigid body assumption", "definition": "The modeling assumption that distances between any two points on a body stay constant, so the robot neither stretches nor squishes and its pose can be tracked by a single frame."},
+    {"term": "SE(2) / SE(3)", "definition": "The special Euclidean groups describing planar (x, y, orientation) and full spatial (x, y, z, roll, pitch, yaw) rigid-body motion, represented by homogeneous transformation matrices."},
+    {"term": "Homogeneous transformation matrix", "definition": "A matrix combining a rotation block and a translation vector; chaining these matrices converts coordinates between robot frames such as sensor, base, and end effector."},
+    {"term": "Articulated rigid bodies", "definition": "A robot modeled as links (individual rigid bodies) connected by joints, terminating in end effectors that interact with the world; effectively a chain of coordinate frames."},
+    {"term": "Degrees of freedom (Kutzbach criterion)", "definition": "The number of independent parameters needed to specify the robot's exact state, computed by taking the total rigid-body dimensions and subtracting the constraints imposed by each joint."},
+    {"term": "Configuration space (C-space)", "definition": "The set of all configurations the robot can take, whose topology depends on its joints (e.g., a two-revolute arm forms a torus rather than a flat Euclidean space)."},
+    {"term": "Workspace vs. task space", "definition": "The workspace is the set of physically reachable points; the task space is the embodiment-independent manifold where the objective is naturally defined (e.g., the surface to be wiped)."},
+    {"term": "Forward vs. inverse kinematics", "definition": "Forward kinematics deterministically maps joint values to end-effector pose; inverse kinematics maps a desired pose back to joint angles and is harder because solutions are often non-unique or lack a closed form."},
+    {"term": "Trajectory interpolation", "definition": "Generating intermediate waypoints between configurations; linear interpolation causes velocity/acceleration spikes, so quintic splines with zero start/end velocity and acceleration produce smooth motion."},
+    {"term": "PID controller", "definition": "A feedback controller whose proportional, integral, and derivative terms correct tracking error, compensate for steady disturbances like gravity, and dampen overshoot to keep the robot on its trajectory."},
+    {"term": "State vs. observation", "definition": "The state is the complete ground-truth description of the world; an observation is a lossy, often partial signal (e.g., a camera image) produced from that state."},
+    {"term": "Markov property", "definition": "The property that the next state depends only on the current state and action; given the present state, earlier history provides no extra predictive information."},
+    {"term": "Markov Decision Process (MDP)", "definition": "The tuple of state space, action space, transition probability, and reward function that unifies physical robots and abstract agents under one framework for learning algorithms."},
+    {"term": "Expected discounted return", "definition": "The discount-weighted sum of rewards averaged over all trajectories a policy can produce; the optimal policy is the one that maximizes this expectation."}
+  ],
+  "sections": [
+    {"title": "Rigid bodies and pose representation (SE(2)/SE(3))", "t": 60, "points": [
+      "Robotics hardware is highly diverse (quadrupeds, dexterous hands, drones, arms), yet all share the goal of converting a high-level objective into specific motor torques for a given morphology.",
+      "A common language treats almost any robot as rigid bodies moving through space; the rigid-body assumption keeps inter-point distances constant so a single tracked frame suffices.",
+      "Planar ground motion is described in SE(2) (x, y, orientation); full spatial motion (e.g., drones) lives in SE(3), adding altitude and roll/pitch/yaw.",
+      "Poses are stored as homogeneous transformation matrices built from a rotation block (sines/cosines) and a translation vector.",
+      "A valid rotation matrix must be orthogonal (transpose equals inverse) and have determinant one, guaranteeing the body rotates without stretching."
+    ]},
+    {"title": "Frame hierarchies and articulated robots", "t": 337, "points": [
+      "Real robots have a hierarchy of frames; e.g., a self-driving car has a base frame at its center of gravity plus sensor frames (lidar, camera) on the roof.",
+      "A pedestrian detected in the sensor frame must be transformed into the base frame for control, achieved by chaining homogeneous transformation matrices.",
+      "The sensor-to-base transform is obtained through sensor calibration (not covered in this lecture).",
+      "Articulated robots add structure: links (rigid bodies), joints connecting links, and end effectors that touch the world, forming a chain of coordinate frames.",
+      "Examples include the 7-DOF Franka arm and the simpler SO-101 used in the course projects; mathematically their definitions are nearly identical."
+    ]},
+    {"title": "End effectors, joints, and degrees of freedom", "t": 549, "points": [
+      "End-effector choice shapes the action space: suction grippers give a clean binary on/off action, parallel grippers add one continuous width DOF, and dexterous hands can exceed 20 DOF.",
+      "Joints are mathematical constraints limiting relative motion between two rigid bodies; the revolute joint (single-axis rotation, like an elbow) is the most common.",
+      "Degrees of freedom count the independent parameters needed to fully specify the robot's state at any time.",
+      "The Kutzbach criterion computes total DOF by starting from full rigid-body dimensions and subtracting the constraints contributed by each joint."
+    ]},
+    {"title": "Configuration, workspace, and task space", "t": 759, "points": [
+      "Configuration space is the set of all reachable configurations; its topology follows the joints, so a two-revolute arm yields a torus rather than flat space.",
+      "Non-Euclidean topology matters for learned policies: on a torus, the shortest path from 356 to 1 degree is 2 degrees, not 350, so distance is not a straight line.",
+      "Workspace is the set of physically reachable points; agents perceive tasks in the workspace but must act in configuration space, and this mapping is non-trivial.",
+      "Classical 1990s motion planning explicitly built C-space obstacle maps and searched the free space, but this becomes intractable in high dimensions.",
+      "Modern robot learning instead trains policies that implicitly sense obstacles and avoid bad-outcome regions rather than precomputing geometry.",
+      "Task space is the embodiment-independent manifold where the objective lives (e.g., all points on a whiteboard to be cleaned), the same regardless of which robot does it."
+    ]},
+    {"title": "Kinematics: forward and inverse", "t": 1162, "points": [
+      "Forward kinematics maps known joint values to the end-effector pose; it is deterministic with a single answer but not bijective.",
+      "Inverse kinematics maps a target end-effector pose to joint angles and is the course's main focus, since policies predict target poses that must be realized in joint space.",
+      "IK solutions are often non-unique (very different joint sets reach the same pose) and complex robots may have no analytical solution.",
+      "Optimization-based IK defines a cost (e.g., squared L2 error between current and target pose) plus secondary constraints like obstacle avoidance.",
+      "A Jacobian-based iterative update nudges joint angles, using how each small joint change affects end-effector position, until the target is reached via gradient descent."
+    ]},
+    {"title": "Trajectory generation and PID control", "t": 1342, "points": [
+      "A robot cannot teleport between configurations, so target joint angles are reached by interpolating a series of waypoints over a chosen time budget.",
+      "Linear interpolation is simple but bad: it implies full velocity at the first step and infinite (Dirac-delta) acceleration spikes that stress hardware.",
+      "Quintic (fifth-order polynomial) splines with six boundary conditions enforce zero starting and ending velocity and acceleration, yielding smooth, graceful motion used by industrial arms like the Franka.",
+      "Real robots still deviate from waypoints due to friction, gravity, and air resistance, so a PID controller corrects tracking.",
+      "The proportional term pulls harder the larger the error, the integral term compensates steady effects like gravity, and the derivative term dampens overshoot."
+    ]},
+    {"title": "Policies, states, observations, and the Markov property", "t": 1845, "points": [
+      "A policy maps observations to actions much like a classifier maps inputs to labels, written as pi with weights theta; long-horizon dexterous tasks (e.g., a 14-DOF bimanual Aloha cutting sushi) require predicting many actions at high frequency.",
+      "Unlike classification, a wrong action changes the world: a car turning into a ditch yields a very different next observation, so errors compound.",
+      "Policies are generally stochastic (distributions over actions); deterministic policies are the special case assigning probability one to a single action.",
+      "The state is the ground-truth world description; the observation is a lossy, partial mapping from it (e.g., a camera image degraded by weather) while the underlying state is unchanged.",
+      "The Markov property states the next state depends only on the current state and action—given the present, the past adds no predictive information—though stochasticity can still make prediction hard.",
+      "Notation note: this course uses S/A (Bellman dynamic programming heritage) whereas optimal control uses X/U, with rewards and costs related inversely."
+    ]},
+    {"title": "The MDP framework and the learning objective", "t": 2212, "points": [
+      "An MDP is the tuple (state space, action space, transition probability, reward function), unifying physical robots and abstract agents so the same algorithms apply to a 27-DOF humanoid or to chess.",
+      "States and actions can be discrete (chess, keyboard control) or continuous (joint angles, VR teleoperation); continuous spaces have infinite states, requiring function approximators instead of lookup tables.",
+      "Transitions may be deterministic (idealized) or stochastic (slippery roads, worn tires, motor overshoot, sensor noise); robotics typically models them stochastically.",
+      "Reward design ranges from sparse (e.g., 1 only when an object is lifted) to dense (e.g., negative end-effector-to-object distance); dense rewards greatly accelerate real-world RL.",
+      "A trajectory tau has probability given by the initial-state distribution times the product over time of policy and transition probabilities; horizons may be finite (time-limited episodes) or infinite (until a terminal state).",
+      "Infinite-horizon returns require a discount factor gamma in (0,1) so nearer rewards weigh more; the optimal policy maximizes the expected (trajectory-averaged) discounted return."
+    ]}
+  ],
+  "takeaways": [
+    "A single mathematical toolkit—rigid bodies, SE(2)/SE(3) poses, and chained homogeneous transforms—lets one framework describe wildly different robot morphologies.",
+    "Distinguishing configuration space, workspace, and task space (and recognizing non-Euclidean topologies like the torus) is essential; forward kinematics is easy and deterministic while inverse kinematics is the hard, often non-unique problem solved by optimization.",
+    "Smooth, hardware-friendly motion needs polynomial trajectory generation (quintic splines) plus PID feedback to absorb friction, gravity, and noise that prevent perfect open-loop tracking.",
+    "Policies act under partial observations of a latent state, and because actions change the world, the Markov property and stochastic transitions are central to reasoning about robot behavior.",
+    "The MDP tuple turns control into a learnable problem; the optimal policy maximizes expected discounted return, with reward design and discounting strongly shaping what and how fast the agent learns."
+  ]
+}

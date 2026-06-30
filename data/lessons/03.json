@@ -1,0 +1,91 @@
+{
+  "nn": "03",
+  "tagline": "From naive behavior cloning to play-conditioned generative policies: why imitation learning drifts, and the toolkit that keeps it on track.",
+  "summary": [
+    "This lecture frames imitation learning as the first concrete recipe for turning expert demonstrations into policies. Starting from a dataset of (state, action) trajectories assumed to be near-optimal, behavior cloning (BC) reduces policy learning to supervised regression: minimize the mean-squared error between the expert's action and the policy's predicted action at each visited state. Simple as it is, BC violates the i.i.d. assumption of supervised learning because the policy's own predictions determine which states it later encounters, so small errors steer the agent into out-of-distribution states where errors compound.",
+    "The lecture quantifies this failure: under a 0/1 cost and a per-step error probability epsilon on training states, the expected cost of BC grows quadratically (epsilon*T^2) rather than linearly, captured by the tightrope-walker intuition. Practical fixes are surveyed in order of increasing sophistication: data-augmentation tricks (NVIDIA's three-camera self-driving setup and the ETH forest-drone work that synthesize recovery labels), DAgger and human-gated DAgger / online intervention that aggregate corrective labels from the policy's own state distribution to restore a linear bound, and uncertainty-aware querying so a robot asks for help (e.g. disambiguating ambiguous language instructions) before it fails.",
+    "Beyond distribution shift, two deeper data pathologies are dissected. Non-Markovian demonstrations (decisions driven by history, intent, or privileged information unavailable to the policy) tempt us to add frame history, but doing so invites causal confusion, where high-capacity models latch onto spurious correlations (a force-sensor spike) instead of the true cause (the visual state). Multimodal demonstrations break MSE regression because averaging valid-but-distinct expert behaviors yields an invalid action; remedies include mixture-of-Gaussians, autoregressive action discretization, diffusion, and latent-variable models. The capstone case study combines a conditional sequence VAE over latent plans with goal-relabeled play data to learn task-agnostic, goal-reaching control self-supervised, optimizing a variational lower bound that factorizes multimodality into a latent plan and frees the decoder to model unimodal behavior."
+  ],
+  "learning_objectives": [
+    "Formulate behavior cloning as supervised regression on expert (state, action) pairs and implement its MSE training loop.",
+    "Explain why the broken i.i.d. assumption causes covariate/distribution shift and derive the quadratic O(epsilon*T^2) error bound for BC.",
+    "Compare data-augmentation, DAgger, human-gated DAgger/online intervention, and uncertainty-based querying as mitigations for distribution shift.",
+    "Diagnose non-Markovian demonstrations and explain how naively adding history can trigger causal confusion via spurious correlations.",
+    "Contrast methods for representing multimodal action distributions: mixtures of Gaussians, autoregressive discretization, diffusion, and latent-variable models.",
+    "Describe how goal relabeling on unstructured play data plus a latent-plan conditional VAE yields self-supervised, task-agnostic goal-reaching policies."
+  ],
+  "key_concepts": [
+    {"term": "Imitation Learning", "definition": "Learning a policy pi_theta that reproduces expert behavior from a dataset of demonstrated trajectories, assuming the demonstrations are optimal or near-optimal for achieving a goal."},
+    {"term": "Behavior Cloning (BC)", "definition": "The simplest imitation algorithm: treat each demonstrated (state, action) pair as a supervised example and minimize, e.g. via mean-squared error and SGD, the gap between the policy's predicted action and the expert's action."},
+    {"term": "Distribution / Covariate Shift", "definition": "The mismatch between states the expert visited during data collection and states the deployed policy actually visits, arising because the policy's own actions determine its future inputs (violating i.i.d.)."},
+    {"term": "Compounding Errors", "definition": "Small prediction errors push the agent into unseen states, where further errors are likely, causing drift that accumulates over the horizon and yields a quadratic expected cost epsilon*T^2."},
+    {"term": "Recovery Label Augmentation", "definition": "Synthesizing corrective training data without dangerous demonstrations, e.g. NVIDIA's left/right side cameras labeled with compensating steering, or the forest-drone three-GoPro rig labeled steer-back-to-center."},
+    {"term": "DAgger (Dataset Aggregation)", "definition": "An iterative scheme that rolls out the current policy, queries an expert for the correct actions on the visited states, aggregates these into the dataset, and retrains, converging to the policy's state distribution and restoring a linear error bound."},
+    {"term": "Human-Gated DAgger / Online Intervention", "definition": "A more practical variant where a human supervises a live rollout and takes over only when the robot is about to fail, providing corrective demonstrations precisely where they are needed."},
+    {"term": "Uncertainty-Aware Querying", "definition": "Letting the policy recognize its own uncertainty (e.g. detecting an ambiguous language instruction via a max-margin ranking loss) and ask the human for clarification before acting incorrectly."},
+    {"term": "Non-Markovian Behavior", "definition": "Expert actions that depend on history, intent, emotional state, or privileged information rather than only the current observation, so identical observations may map to different demonstrated actions."},
+    {"term": "Causal Confusion", "definition": "A high-capacity model given access to history exploits spurious correlations (e.g. a 10N gripper-force spike) instead of the true causal feature, failing when that nuisance signal changes at deployment."},
+    {"term": "Multimodal Behavior", "definition": "Many distinct valid ways to achieve a goal; MSE regression averages these modes into an invalid action (the 'drive straight into the tree' problem), motivating expressive output distributions."},
+    {"term": "Latent Variable / Plan Models", "definition": "Policies that condition the action decoder on a sampled latent (plan) so a single network can represent multiple modes; the latent encodes the style/mode while task or goal conditioning specifies the objective."},
+    {"term": "Goal-Reaching / Goal Conditioning", "definition": "Conditioning the policy on an initial and a desired goal state (image or language embedding) so it can reach any goal from any start, treating skills as a continuous spectrum rather than discrete tasks."},
+    {"term": "Play Data + Goal Relabeling", "definition": "Unstructured, reset-free teleoperated interaction without specific tasks; sampling random windows and relabeling the final frame as the goal turns it into self-supervised demonstrations for task-agnostic control."}
+  ],
+  "sections": [
+    {"title": "Imitation Learning and Behavior Cloning", "t": 159, "points": [
+      "Imitation learning assumes a dataset of expert (state, action) trajectories that are optimal for some goal (e.g. human driving, teleoperated manipulation).",
+      "The aim is to find policy parameters theta so that, given a state, the policy outputs an action as close as possible to the expert's.",
+      "Behavior cloning casts this as a regression problem: for a deterministic policy, minimize the difference between expert and predicted actions, typically via mean-squared error.",
+      "Training is a standard supervised loop: sample a batch, forward pass, compute loss, backprop into the network, and iterate with SGD."
+    ]},
+    {"title": "Broken i.i.d. and Distribution Shift", "t": 338, "points": [
+      "Supervised learning assumes inputs are i.i.d., so a prediction on one image does not affect another; BC violates this because actions change the states the policy later sees.",
+      "A tiny prediction error nudges the agent off the expert trajectory into a state it never trained on, making the next prediction worse and causing drift.",
+      "States visited by the policy therefore diverge from those visited by the expert, the core distribution shift between train and deployment.",
+      "Real-world triggers include illumination, weather, and day-vs-night changes that make observations look different from the training set."
+    ]},
+    {"title": "Why BC Can Still Work: Recovery Augmentation", "t": 529, "points": [
+      "NVIDIA's 2016 end-to-end self-driving network mapped raw pixels from a front camera directly to steering and worked after collecting enough data.",
+      "Since training data is mostly center-lane driving, drifting toward the edge is an unseen, dangerous state with no recovery demonstrations.",
+      "The fix: add left and right side cameras and label them with compensating steering (steer right / steer left), synthesizing recovery behavior without crashing.",
+      "ETH's forest-drone work applied the same three-GoPro head-rig trick so humans walking could generate fly-straight/left/right recovery labels for a quadcopter."
+    ]},
+    {"title": "Quantifying BC: the Quadratic Error Bound", "t": 911, "points": [
+      "With horizon T and a small per-step mistake probability epsilon, naive intuition suggests linear error (epsilon*T).",
+      "Using a 0/1 cost (0 if the action matches the expert, 1 otherwise), epsilon only bounds mistakes on training states; unseen states are unbounded.",
+      "The tightrope-walker analogy: there are no demonstrations showing how to climb back after falling off, so one mistake forfeits all remaining steps.",
+      "Aggregating mistakes from each step yields an expected cost that grows quadratically, epsilon*T^2, bounding (not condemning) BC performance."
+    ]},
+    {"title": "DAgger, Online Intervention, and Querying", "t": 1083, "points": [
+      "DAgger rolls out the policy, asks an expert to label the actually-visited states, aggregates the corrective pairs, and retrains iteratively.",
+      "This converges to the policy's own state distribution, breaking quadratic growth and restoring a linear bound, and explains why data with mistakes-and-recoveries helps.",
+      "Querying experts in hindsight is costly and suffers action-space mismatch, motivating human-gated DAgger where a supervisor takes over only on impending failure.",
+      "To avoid constant supervision, the robot can detect its own uncertainty, e.g. a max-margin ranking loss that flags ambiguous language ('fetch the yellow thing') and asks for disambiguation before acting."
+    ]},
+    {"title": "Non-Markovian Behavior and Causal Confusion", "t": 1528, "points": [
+      "Policies are trained to condition on the current observation, but humans use history, context, intent, and emotional state, so identical observations can yield different actions.",
+      "Privileged information (teleoperators see more than the robot's occluded cameras) is another source of non-Markovian, hard-to-imitate behavior.",
+      "Naively adding the last n frames with an LSTM/RNN/transformer can help but is costly and can make things worse.",
+      "Causal confusion: a high-capacity model latches onto spurious correlations (a 10N gripper-force spike) instead of the true cause (the grasped handle), and fails when that signal shifts at deployment; heavy regularization is needed."
+    ]},
+    {"title": "Multimodality and Expressive Output Distributions", "t": 1921, "points": [
+      "A single task admits infinite valid solutions (joint redundancy plus many grasp strategies), so demonstrations are inherently multimodal and inconsistent.",
+      "MSE regression averages distinct modes into an invalid action, the 'go left or right around the tree averages to hitting it' problem.",
+      "Mixtures of Gaussians can capture multiple modes but require predetermining the number of modes, which scales poorly for high-DoF systems.",
+      "Autoregressive per-dimension discretization (used by early VLAs) is linear in dimensions via the chain rule but needs large autoregressive backbones; diffusion denoises noise into actions; both are iterative processes."
+    ]},
+    {"title": "Latent Plans, Goal-Reaching, and Play Data", "t": 2351, "points": [
+      "Latent-variable models seed the network with a sampled latent so one network represents many modes; the latent encodes style/mode while task or goal conditioning sets the objective.",
+      "Because task success is fuzzy and the world is continuous, goal-reaching (condition on initial and goal state) is preferable to discrete task IDs.",
+      "Unstructured, reset-free play data is scalable and self-supervised; sampling random windows and relabeling the final frame as the goal turns it into demonstrations.",
+      "A sequence-to-sequence conditional VAE (posterior recognizes executed behavior, prior/plan-sampler proposes plans from start+goal) is trained by minimizing KL plus reconstruction.",
+      "This optimizes a variational lower bound (since the continuous latent makes the marginal intractable), factorizing multimodality into latent plans so the decoder only models unimodal behavior; visual goals can be swapped for language embeddings."
+    ]}
+  ],
+  "takeaways": [
+    "Behavior cloning is supervised regression on expert data, but its violation of the i.i.d. assumption causes distribution shift and compounding errors that scale quadratically (epsilon*T^2) in the horizon.",
+    "Cheap recovery-label augmentation (side cameras / multi-GoPro rigs) and DAgger-style methods that aggregate corrective data from the policy's own visited states are the principal fixes, with human-gated intervention and uncertainty-based querying making this practical.",
+    "Adding observation history to handle non-Markovian demonstrations is double-edged: it can induce causal confusion, where models exploit spurious nuisance correlations instead of true causes, so regularization and attention to causality are essential.",
+    "Multimodal demonstrations defeat MSE regression because averaging valid modes is invalid; expressive distributions (mixtures of Gaussians, autoregressive discretization, diffusion, latent-variable models) are needed to represent multiple action peaks.",
+    "Conditioning a policy on a latent plan plus a goal lets a network capture multimodality while keeping the decoder unimodal; combined with goal-relabeled play data, this yields scalable, self-supervised, task-agnostic goal-reaching control trained via a variational lower bound."
+  ]
+}

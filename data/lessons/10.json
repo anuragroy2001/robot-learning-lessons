@@ -1,0 +1,101 @@
+{
+  "nn": "10",
+  "tagline": "Teaching robots to think before they act, and learning when that thinking is worth its cost.",
+  "summary": [
+    "This lecture argues that scaling teleoperation data alone will not produce intelligent robots: data compresses the demonstration distribution into a prior, but it does not endow a policy with compositional reasoning that can recombine known building blocks to handle out-of-distribution situations. Drawing an analogy to large language models, which exhausted internet-scale data and turned to explicit reasoning, it asks whether a robot that thinks harder will act better, and how to transfer reasoning advances from LLMs and VLMs to vision-language-action models.",
+    "The first half develops embodied chain-of-thought (ECoT), an autoregressive VLA that predicts grounded intermediate reasoning steps (plans, subtasks, bounding boxes, gripper traces) before emitting action tokens. Reasoning labels come from internet-scale foundation models rather than humans, and the method yields roughly 30 percent generalization gains, better interpretability and interactiveness, and transfers reasoning to unseen robots. Because reasoning is slow, the lecture dissects why it works (representation learning, learning curriculum, or raw token compute) and presents ECoT-light recipes (reasoning pre-training and reasoning dropout) that internalize reasoning at training time and drop it at inference to recover real-time control.",
+    "The second half covers test-time compute scaling: from AlphaGo's tree search to compute-optimal LLM inference, more thinking can substitute for a far larger model, but only amplifies capabilities a strong base model already possesses. It traces the path from few-shot chain-of-thought prompting to RL-trained reasoning via GRPO, where verifiable rewards make reflective behavior emerge spontaneously. The ideas extend to vision (Visual-RFT, IoU rewards) and the hallucination failure mode it exposes (Argos rewards intermediate reasoning, not just answers), closing with a two-level architecture for robotics: RL-trained reasoning for high-level planning, internalized ECoT-light reasoning for fast low-level control."
+  ],
+  "learning_objectives": [
+    "Explain why scaling demonstration data is insufficient and how compositional reasoning enables generalization beyond the training distribution.",
+    "Describe the embodied chain-of-thought architecture, how its reasoning labels are generated at scale, and the gains it provides in generalization, interpretability, and cross-embodiment transfer.",
+    "Compare the three hypotheses for why embodied reasoning helps (representation learning, learning curriculum, policy expressivity) and how ECoT-light's reasoning pre-training and reasoning dropout exploit them to avoid inference cost.",
+    "Articulate the principle of test-time compute scaling, its trade-off against model size, and the crucial caveat that search only amplifies what the base model can already produce.",
+    "Explain how GRPO trains reasoning from verifiable rewards without a value function or human labels, and why a sufficiently strong base model is a precondition for reasoning to emerge.",
+    "Identify the hallucination failure mode of outcome-only rewards in multimodal settings and how rewarding intermediate reasoning (e.g., Argos) addresses it."
+  ],
+  "key_concepts": [
+    {"term": "Embodied Chain-of-Thought (ECoT)", "definition": "An autoregressive VLA that generates grounded intermediate reasoning (plans, subtasks, object bounding boxes, gripper movement traces) and conditions its action tokens on this reasoning, applying chain-of-thought to the physical world."},
+    {"term": "Compositional reasoning", "definition": "Reasoning built from reusable building blocks of logic and knowledge that can be recombined to solve novel problems from first principles, enabling generalization without having seen a situation before."},
+    {"term": "Foundation-model annotation", "definition": "Using internet-scale models to automatically label existing robot datasets with semantically grounded reasonings (bounding boxes, gripper traces, subtask descriptions), avoiding unscalable human annotation."},
+    {"term": "Reasoning pre-training", "definition": "A two-stage ECoT-light recipe: first fine-tune a VLM to predict only reasonings (no action loss), then fine-tune that model to predict continuous actions only, transferring the learned representations while dropping reasoning at inference."},
+    {"term": "Reasoning dropout", "definition": "A single joint training stage that predicts both reasonings and actions but randomly omits reasonings with some probability, so a single model can toggle reasoning on or off at test time to trade accuracy against latency."},
+    {"term": "Test-time compute scaling", "definition": "Spending more inference-time computation (search or generated reasoning tokens) rather than more parameters to improve decisions; often more efficient than scaling pre-training."},
+    {"term": "Policy expressivity hypothesis", "definition": "The idea that extra tokens in context, even semantically meaningless ones, increase a transformer's expressive capacity by providing a scratch space for hidden serial computation."},
+    {"term": "Compute-optimal scaling caveat", "definition": "Test-time search amplifies what a model already knows; if the correct answer lies outside the base model's distribution, no amount of search recovers it, and on hard problems a larger pre-trained model can win."},
+    {"term": "Chain-of-thought emergence", "definition": "The empirical finding that explicit reasoning prompting hurts small models but suddenly helps around the ~100B-parameter scale, requiring a strong base model for reasoning to surface."},
+    {"term": "GRPO (Group Relative Policy Optimization)", "definition": "A PPO variant that removes the learned value function by sampling a group of rollouts per question and computing each advantage as its reward minus the group mean, divided by the group standard deviation."},
+    {"term": "Verifiable reward", "definition": "A binary or automatic correctness signal (e.g., a math grader, or IoU between predicted and ground-truth boxes) that lets RL reinforce reasoning without human labels, reward models, or value functions."},
+    {"term": "Reasoning hallucination failure mode", "definition": "In multimodal GRPO that rewards only the final answer, a model can fabricate a visual scene in its think block yet still produce a correct box by luck or pattern matching, leaving the reasoning trace unverified."},
+    {"term": "Argos intermediate-reasoning reward", "definition": "A Microsoft method that adaptively selects per-sample verifiers to reward both final-answer accuracy and spatiotemporal grounding of objects across images and videos, so the model cannot hallucinate its way to a correct answer."},
+    {"term": "Two-level robot architecture", "definition": "An emerging design pairing RL-trained reasoning for high-level planning and task decomposition with ECoT-light-style internalized reasoning for fast, reactive low-level continuous control."}
+  ],
+  "sections": [
+    {"title": "Why data alone is not enough", "t": 20, "points": [
+      "Demonstration data gives a better behavioral prior by compressing the demonstration distribution into model weights, but it does not supply intelligent reasoning.",
+      "Even capable VLAs lack a mechanism to recover from out-of-distribution situations and simply fail, unlike humans who reason from first principles.",
+      "LLMs trained on the entire internet still cannot solve every desired task; for robots, where data is orders of magnitude more expensive, data will almost certainly be insufficient.",
+      "Reasoning is compositional, recombining reusable logic and knowledge to solve novel problems without prior exposure to the exact scenario.",
+      "Since robotics is already framed as multimodal sequence modeling over images, language, and action tokens, the question is whether reasoning advances from LLMs transfer too."
+    ]},
+    {"title": "Embodied chain-of-thought reasoning", "t": 306, "points": [
+      "Instead of mapping image and instruction directly to actions, ECoT inserts intermediate grounded reasoning steps: a plan, next subtasks, and groundings in the image.",
+      "Reasoning labels are produced by internet-scale foundation models that annotate existing robot data with bounding boxes, gripper traces, and subtask descriptions, since human labeling does not scale.",
+      "The model is trained autoregressively to predict these reasoning tokens before action tokens, forcing it to look and think carefully before acting.",
+      "On out-of-distribution real-world tests, ECoT gave a ~30 percent gain over OpenVLA (same model, no reasoning) and beat the 55B-parameter RT-2-X with only 7B parameters, using no extra robot data."
+    ]},
+    {"title": "Interpretability and cross-robot transfer", "t": 567, "points": [
+      "Human-readable reasoning steps make failures diagnosable and let a human edit the predicted reasoning chain online; because actions are conditioned on it, the policy self-corrects.",
+      "Trained only on WidowX reasonings, the model still produced plausible reasonings for unseen OpenX-Embodiment robots, cameras, and scenes.",
+      "This works because reasoning tasks resemble VLM pre-training tasks, so ECoT unlocks reasoning already latent in the pre-trained VLM's world model.",
+      "ECoT has been adopted in academia and industry (e.g., Gemini Robotics), with follow-ups adding depth tokens (MolmoAct) and decoupling action-free human reasoning (Clark et al.)."
+    ]},
+    {"title": "Reasoning is slow: the inference problem", "t": 824, "points": [
+      "Reasoning sharply increases the number of test-time tokens generated, slowing the policy.",
+      "OpenVLA (7B) runs about four actions per second; the ECoT version runs about four seconds per action, making early real WidowX rollouts painfully slow.",
+      "Roboticists need real-time control, so the goal is to keep reasoning's benefits without paying the inference cost.",
+      "Before chasing speedups, the lecture insists on understanding why embodied reasoning works so we know when it fails and how to improve it."
+    ]},
+    {"title": "Three hypotheses and ECoT-light", "t": 1006, "points": [
+      "Representation learning: reasoning supervision shapes richer, more grounded internal representations, implying we could train with reasoning but deploy without it.",
+      "Learning curriculum: reasoning provides an implicit scaffold easing the out-of-distribution jump from VLM pre-training to continuous action prediction.",
+      "Policy expressivity: extra tokens act as scratch space for hidden computation, helping even when semantically meaningless, as shown in LLM studies.",
+      "On LIBERO-90, reasoning pre-training and reasoning dropout (both dropping reasoning at test time) nearly match full ECoT, scaffolding does well, but null thinking tokens do not help, favoring the representation and curriculum explanations.",
+      "Reasoning pre-training uses two stages (reasoning-only then action-only); reasoning dropout jointly trains and randomly omits reasoning so a single model can toggle it, choosing pre-training when reasoning and action data are unpaired and dropout for latency flexibility."
+    ]},
+    {"title": "Test-time compute scaling and AlphaGo", "t": 1568, "points": [
+      "The follow-up question is whether letting the model think longer on harder problems, rather than a fixed reasoning budget, yields better decisions.",
+      "This generalizes classical planning (A*, Monte Carlo tree search), trading explicit structure for generality as domains move from discrete to open-ended language.",
+      "AlphaGo's raw policy network sits around 3000 Elo; adding MCTS at test time pushes it past 5000 Elo into superhuman territory.",
+      "A rule of thumb equates ~120 Elo to either doubling model size or doubling search budget; no Go agent has reached superhuman play by scale alone, underscoring search's value."
+    ]},
+    {"title": "Scaling caveats and the theory of reasoning tokens", "t": 1858, "points": [
+      "In a FLOPs-matched comparison (Snell et al.), compute-optimal test-time scaling beat a model ~14 times larger, so a smaller model that thinks longer can win for the same budget.",
+      "On hard questions the picture flips, losing up to ~33.7 percent versus a bigger model, because test-time compute only amplifies answers already in the model's distribution.",
+      "Theory (Li et al.): any problem solvable in T computational steps can be solved by a constant-size transformer generating O(T) reasoning tokens.",
+      "A single forward pass has fixed computational depth bounded by layers; autoregressive intermediate tokens unroll additional serial computation, the formal counterpart of the policy-expressivity hypothesis."
+    ]},
+    {"title": "From CoT prompting to RL-trained reasoning", "t": 2086, "points": [
+      "Original few-shot chain-of-thought prompting shows the model worked-out examples, but it hurts small models and only breaks free around the ~100B scale, so reasoning needs a strong base model.",
+      "Prompting is brittle and prompt-sensitive, motivating training the model to reason rather than eliciting it manually.",
+      "DeepSeek-R1's traces show self-questioning and exploring alternatives, learned through RL on verifiable outcomes rather than imitating human examples.",
+      "GRPO drops PPO's expensive critic by sampling a group of rollouts per question and normalizing advantages by group mean and standard deviation, using only binary verifiable rewards.",
+      "Reasoning emerges spontaneously: DeepSeek never says 'wait' before ~6000 steps, then reflective language jumps once reconsidering boosts reward, something supervised learning cannot discover and a weak base model can never bootstrap."
+    ]},
+    {"title": "Vision reasoning, hallucination, and the robotics picture", "t": 2784, "points": [
+      "Visual-RFT applies GRPO to vision with an IoU verifier, so better reasoning yields better localization, showing GRPO is agnostic to the verifier as long as the reward is verifiable.",
+      "Outcome-only rewards invite hallucination: a model can fabricate a visual scene yet still produce a correct box, since the reasoning trace is invisible to the verifier (acceptable in math, dangerous in vision).",
+      "Argos adaptively selects per-sample verifiers to reward both final-answer accuracy and spatiotemporal grounding across images and videos, so the model cannot hallucinate its way to correctness.",
+      "For embodied high-level planning (e.g., ALFRED), RL reasoning gives three-to-four times the performance of supervised chain-of-thought on the hardest tasks.",
+      "Low-level continuous control still cannot afford full reasoning chains, so the emerging design is two-level: RL-trained reasoning for planning plus ECoT-light internalized reasoning for fast reactive control."
+    ]}
+  ],
+  "takeaways": [
+    "Test-time compute is a new scaling axis that is often more efficient than scaling pre-training, but it only amplifies capabilities a strong base model already has.",
+    "For continuous control you need not pay the reasoning cost at inference: train with reasoning, internalize it, and drop it at deployment, because the representations matter more than test-time tokens.",
+    "Reinforcement learning with verifiable rewards (GRPO) can make reasoning emerge as the best reward-maximizing strategy, a far more powerful regime than supervised imitation of human thought.",
+    "For multimodal agents, verifying the reasoning trace is as important as verifying the outcome; rewarding only outcomes invites hallucination.",
+    "Embodied chain-of-thought improves generalization, interpretability, and cross-embodiment transfer with no extra robot data, by unlocking reasoning latent in the pre-trained VLM.",
+    "Combining reasoning, adaptation, and self-improvement into a single robot policy remains an open frontier problem."
+  ]
+}
